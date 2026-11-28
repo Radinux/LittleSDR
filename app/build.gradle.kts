@@ -16,8 +16,8 @@ android {
         applicationId = "app.littlesdr"
         minSdk = 28
         targetSdk = 37
-        versionCode = 31
-        versionName = "1.5.8"
+        versionCode = 32
+        versionName = "1.5.9"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
