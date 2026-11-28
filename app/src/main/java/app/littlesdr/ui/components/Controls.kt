@@ -1,5 +1,9 @@
 package app.littlesdr.ui.components
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import app.littlesdr.engine.M17State
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.FlowRow
@@ -100,7 +104,7 @@ fun ModeSelector(selected: Mode?, onSelect: (Mode) -> Unit, modifier: Modifier =
     }
 }
 
-private val MODE_ORDER = listOf(Mode.NFM, Mode.WFM, Mode.AM, Mode.DSB, Mode.LSB, Mode.USB, Mode.CW, Mode.RAW)
+private val MODE_ORDER = listOf(Mode.NFM, Mode.WFM, Mode.AM, Mode.DSB, Mode.LSB, Mode.USB, Mode.CW, Mode.RAW, Mode.M17)
 
 private val STEPS = listOf(1.0, 10.0, 50.0, 100.0, 500.0, 1_000.0, 2_500.0, 5_000.0, 6_250.0, 8_330.0, 9_000.0,
     10_000.0, 12_500.0, 25_000.0, 50_000.0, 100_000.0, 200_000.0, 1_000_000.0)
@@ -285,9 +289,11 @@ fun RadioTab(
     squelchEnabled: Boolean,
     squelchLevel: Float,
     onSquelch: (Boolean, Float) -> Unit,
+    m17: M17State = M17State(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ModeSelector(mode, onMode, Modifier.fillMaxWidth())
+        if (mode == Mode.M17) M17Card(m17)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StepChip(step, onStep)
             Spacer(Modifier.weight(1f))
@@ -301,7 +307,7 @@ fun RadioTab(
             range = m.bandwidthRange,
             valueText = { formatHz(it.toDouble()) },
             onChange = onBandwidth,
-            enabled = m != Mode.RAW && !(autoBandwidth && m.isFm),
+            enabled = m != Mode.RAW && m != Mode.M17 && !(autoBandwidth && m.isFm),
             snap = m.bandwidthStep,
             live = true,
             titleExtra = if (m.isFm) {
@@ -511,6 +517,47 @@ fun GainControls(widgets: List<SmWidget>, onAction: (SmAction) -> Unit) {
                         label = { Text(c.label) },
                         enabled = !c.disabled,
                     )
+                }
+            }
+        }
+    }
+}
+
+/** M17: who is on the air, the stations heard, the reception */
+@Composable
+private fun M17Card(m: M17State) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainerHigh, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val c = m.current
+            if (m.receiving && c != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(cs.primary))
+                    Spacer(Modifier.width(8.dp))
+                    Text(c.src, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("  →  ${c.to}", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
+                }
+                val what = listOfNotNull(
+                    if (c.voice) "voix" else "données",
+                    "CAN ${c.can}",
+                    "chiffré : pas de son".takeIf { c.encrypted },
+                    String.format(java.util.Locale.FRANCE, "%.1f %% d'erreurs", m.ber * 100).takeIf { m.ber > 0.001 },
+                ).joinToString(" · ")
+                Text(what, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            } else {
+                Text(if (m.active) "M17 : en écoute…" else "M17", style = MaterialTheme.typography.titleMedium)
+                Text("Voix numérique radioamateur (4FSK, Codec2), 2 m et 70 cm.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            m.codecError?.let { Text("Codec2 indisponible : pas de son ($it)", style = MaterialTheme.typography.bodySmall, color = cs.error) }
+            val past = m.heard.take(5)
+            if (past.isNotEmpty()) {
+                Text("Entendus", style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.padding(top = 4.dp))
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.FRANCE)
+                past.forEach { h ->
+                    Row {
+                        Text("${h.src} → ${h.to}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        Text(fmt.format(java.util.Date((h.last * 1000).toLong())), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
                 }
             }
         }

@@ -21,7 +21,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The app's demodulator numbering (SDR++'s, kept): NFM, WFM, AM, DSB, USB, CW, LSB, RAW, then
-/// ours: DAB, DRM, LRPT, ADS-B, VOR
+/// ours: DAB, DRM, LRPT, ADS-B, VOR, M17
 pub fn mode_of(i: i32) -> Mode {
     match i {
         0 => Mode::Nfm,
@@ -34,6 +34,7 @@ pub fn mode_of(i: i32) -> Mode {
         10 => Mode::Lrpt,
         11 => Mode::Adsb,
         12 => Mode::Vor,
+        13 => Mode::M17,
         _ => Mode::Am,
     }
 }
@@ -797,6 +798,10 @@ impl Service {
     }
 
     /// ADS-B: aircraft in view, with their recent tracks (for the map)
+    pub fn m17_json(&self) -> String {
+        self.with_engine(|e| e.m17_json())
+    }
+
     pub fn vor_json(&self) -> String {
         self.with_engine(|e| e.vor_json())
     }

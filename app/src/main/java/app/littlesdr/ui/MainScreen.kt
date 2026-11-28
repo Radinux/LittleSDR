@@ -160,6 +160,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
     val lrptImage by vm.lrptImage.collectAsStateWithLifecycle()
     val adsb by vm.adsb.collectAsStateWithLifecycle()
     val vor by vm.vor.collectAsStateWithLifecycle()
+    val m17 by vm.m17.collectAsStateWithLifecycle()
     val vorStations by vm.vorStations.collectAsStateWithLifecycle()
     val adsbSelected by vm.adsbSelected.collectAsStateWithLifecycle()
     val adsbRoutes by vm.adsbRoutes.collectAsStateWithLifecycle()
@@ -449,6 +450,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                                     squelchEnabled = controls.squelchEnabled,
                                     squelchLevel = controls.squelchLevel,
                                     onSquelch = vm::setSquelch,
+                                    m17 = m17,
                                 )
                                 ControlTab.Audio -> audioControls()
                                 ControlTab.Bands -> BandsTab(stateHolder.value.vfoFrequency, vm::applyPreset)

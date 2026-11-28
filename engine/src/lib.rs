@@ -15,6 +15,7 @@ pub mod engine;
 pub mod ft8;
 pub mod linear;
 pub mod lrpt;
+pub mod m17;
 pub mod meter;
 pub mod rds;
 pub mod recorder;

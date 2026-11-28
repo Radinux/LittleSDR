@@ -51,10 +51,12 @@ pub enum Mode {
     Adsb,
     /// VOR beacons (108 - 117.95 MHz): the radial, the Morse ident; AM sound
     Vor,
+    /// M17 digital voice (4FSK, Codec2), radio amateurs' 2 m / 70 cm
+    M17,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 11] = [Mode::Wfm, Mode::Nfm, Mode::Am, Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Lrpt, Mode::Dab, Mode::Drm, Mode::Adsb, Mode::Vor];
+    pub const ALL: [Mode; 12] = [Mode::Wfm, Mode::Nfm, Mode::Am, Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Lrpt, Mode::Dab, Mode::Drm, Mode::Adsb, Mode::Vor, Mode::M17];
 
     pub fn parse(s: &str) -> Option<Mode> {
         match s.to_ascii_lowercase().as_str() {
@@ -69,6 +71,7 @@ impl Mode {
             "drm" => Some(Mode::Drm),
             "adsb" | "ads-b" | "1090" => Some(Mode::Adsb),
             "vor" => Some(Mode::Vor),
+            "m17" => Some(Mode::M17),
             _ => None,
         }
     }
@@ -101,6 +104,8 @@ impl Mode {
             Mode::Adsb => 1_000_000.0,
             // the 9960 Hz subcarrier +-480 Hz, with room
             Mode::Vor => 14_000.0,
+            // ±2400 Hz deviation and 2400 Hz of shaped symbols: ±6 kHz
+            Mode::M17 => 9_000.0,
         }
     }
     /// The signal fills the captured band: tuned exactly (no offset from the DC spike)
@@ -124,7 +129,7 @@ impl Mode {
     /// Default channel bandwidth (Hz), None when it is fixed (digital modes)
     pub fn default_bandwidth(self) -> Option<f64> {
         match self {
-            Mode::Lrpt | Mode::Dab | Mode::Drm | Mode::Adsb | Mode::Vor => None,
+            Mode::Lrpt | Mode::Dab | Mode::Drm | Mode::Adsb | Mode::Vor | Mode::M17 => None,
             Mode::Wfm => Some(180_000.0),
             Mode::Nfm => Some(12_500.0),
             Mode::Am => Some(9_000.0),
@@ -249,6 +254,9 @@ enum Back {
     Adsb { dec: Box<crate::adsb::AdsbDecoder>, rem: u64 },
     /// `chan`: the VOR channel (+-12 kHz); `audio`: the ident and voice (300 - 3000 Hz) heard
     Vor { chan: DecimFir<C32>, dec: Box<crate::vor::VorDecoder>, audio: DecimFir<f32>, carrier: f32 },
+    /// `chan`: the M17 channel (±6.5 kHz); the voice comes out of the decoder in bursts
+    /// `playing`: the voice buffer has filled (60 ms) and is being played out
+    M17 { chan: DecimFir<C32>, dec: Box<crate::m17::M17Decoder>, playing: bool },
 }
 
 impl Back {
@@ -283,6 +291,7 @@ impl Back {
                 audio: DecimFir::new(lowpass(3_000.0 / ifr, 800.0 / ifr), 1),
                 carrier: 0.0,
             },
+            Mode::M17 => Back::M17 { chan: DecimFir::new(lowpass(6_500.0 / ifr, 1_500.0 / ifr), 1), dec: Box::new(crate::m17::M17Decoder::new()), playing: false },
         }
     }
 
@@ -350,6 +359,23 @@ impl Back {
                 audio.process(&m, &mut a);
                 out.extend(a.into_iter().map(|v| Frame::mono((v * 1.5).clamp(-1.0, 1.0))));
             }
+            Back::M17 { chan, dec, playing } => {
+                let mut c = Vec::with_capacity(iq.len());
+                chan.process(iq, &mut c);
+                dec.process(&c, now_s());
+                // As much sound out as signal in (48 kHz). The voice comes 40 ms at a time: it
+                // starts once 60 ms are waiting, so the frames' arrival jitter leaves no gaps
+                if !*playing && dec.audio.len() >= 2_880 {
+                    *playing = true;
+                }
+                for _ in 0..iq.len() {
+                    let v = if *playing { dec.audio.pop_front() } else { None };
+                    if v.is_none() {
+                        *playing = false;
+                    }
+                    out.push(Frame::mono(v.unwrap_or(0.0)));
+                }
+            }
         }
     }
 }
@@ -373,7 +399,7 @@ pub struct Engine {
     mode: Mode,
     freq: f64,
     offset: f64,
-    bandwidth: [f64; 11], // per mode, remembered across mode changes
+    bandwidth: [f64; 12], // per mode, remembered across mode changes
     pitch: f64,
     volume: f32,
     stereo: bool,
@@ -805,6 +831,7 @@ impl Engine {
             Mode::Drm => (-5_000.0, 5_000.0),
             Mode::Adsb => (-1_000_000.0, 1_000_000.0),
             Mode::Vor => (-12_000.0, 12_000.0),
+            Mode::M17 => (-4_800.0, 4_800.0),
         }
     }
 
@@ -919,6 +946,7 @@ impl Engine {
             Back::Dab(rx) => Some(rx.describe()),
             Back::Drm(rx) => Some(format!("{} | {}", rx.station(), rx.status())),
             Back::Adsb { dec, .. } => Some(dec.table(now_s())),
+            Back::M17 { dec, .. } => Some(dec.describe()),
             Back::Vor { dec, .. } => {
                 let st = &dec.status;
                 Some(format!(
@@ -946,6 +974,14 @@ impl Engine {
                 })
                 .to_string()
             }
+            _ => serde_json::json!({"active": false}).to_string(),
+        }
+    }
+
+    /// The M17 receiver's state, in the app's m17Json format
+    pub fn m17_json(&self) -> String {
+        match &self.back {
+            Back::M17 { dec, .. } => dec.json().to_string(),
             _ => serde_json::json!({"active": false}).to_string(),
         }
     }
@@ -1196,6 +1232,7 @@ pub fn run(blocks: Receiver<IqBlock>, ctl: Receiver<EngineCtl>, mut sink: Box<dy
                     Mode::Drm => "drm",
                     Mode::Adsb => "adsb",
                     Mode::Vor => "vor",
+                    Mode::M17 => "m17",
                     _ => "lrpt",
                 };
                 eprintln!("[{tag}] {st}");

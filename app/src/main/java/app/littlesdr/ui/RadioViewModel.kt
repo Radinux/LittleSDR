@@ -1,5 +1,6 @@
 package app.littlesdr.ui
 
+import app.littlesdr.engine.M17State
 import app.littlesdr.engine.VorState
 import app.littlesdr.engine.VorStation
 import app.littlesdr.engine.VorStations
@@ -356,6 +357,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     val lrptImage: StateFlow<androidx.compose.ui.graphics.ImageBitmap?> = _lrptImage.asStateFlow()
 
     // ---- ADS-B: aircraft on the map, the one picked for details
+    // ---- M17: who is talking to whom, who was heard
+    private val _m17 = MutableStateFlow(M17State())
+    val m17: StateFlow<M17State> = _m17.asStateFlow()
+
     // ---- VOR: the receiver's reading, the beacons of the world (bundled list)
     private val _vor = MutableStateFlow(VorState())
     val vor: StateFlow<VorState> = _vor.asStateFlow()
@@ -825,10 +830,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                         // The picked aircraft went out of range: back to the list
                         if (_adsbSelected.value != null && a.aircraft.none { it.icao == _adsbSelected.value }) _adsbSelected.value = null
                     }
-                    AppSpace.SDR -> {}
+                    AppSpace.SDR -> if (state.value.mode == Mode.M17) _m17.value = Engine.m17()
                 }
             }
-            delay(if (sp == AppSpace.SDR) 1000 else 700)
+            delay(if (sp == AppSpace.SDR && state.value.mode != Mode.M17) 1000 else 500)
         }
     }
 

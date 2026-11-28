@@ -66,6 +66,7 @@ object NativeBridge {
     @JvmStatic external fun lrptSave(): String
     @JvmStatic external fun adsbJson(): String
     @JvmStatic external fun vorJson(): String
+    @JvmStatic external fun m17Json(): String
     @JvmStatic external fun adsbSet(key: String, value: Double)
 
     // display (Vulkan renderer)
