@@ -84,23 +84,15 @@ import kotlin.math.roundToInt
 
 @Composable
 fun ModeSelector(selected: Mode?, onSelect: (Mode) -> Unit, modifier: Modifier = Modifier) {
-    // Every mode visible (a scrolling row hid LSB/CW off the edge), in a reading order:
-    // FM / AM family, then sidebands, CW and raw I/Q. The enum order is SDR++'s mode ids.
-    FlowRow(
-        modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        MODE_ORDER.forEach { m ->
-            FilterChip(
-                selected = m == selected,
-                onClick = { onSelect(m) },
-                label = { Text(m.label) },
-                leadingIcon = if (m == selected) {
-                    { Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
-                } else null,
-            )
-        }
+    // Every mode visible, in even columns, in a reading order: FM / AM family, sidebands, CW,
+    // raw I/Q, M17. The selected one is pressed in, in the accent colour.
+    EvenGrid(MODE_ORDER, minCell = 64.dp, modifier = modifier, hGap = 8.dp, vGap = 6.dp) { m, mod ->
+        FilterChip(
+            selected = m == selected,
+            onClick = { onSelect(m) },
+            label = { Text(m.label, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1) },
+            modifier = mod,
+        )
     }
 }
 

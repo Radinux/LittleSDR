@@ -118,16 +118,19 @@ fun CarRadioScreen(
             CarDisplay(
                 d, slide, frequency, playing, playEnabled, af, afSearching, source, usb,
                 // Upright on top, sideways on the left: the screen's radius in its two corners
-                if (portrait) RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER)
+                // Upright the bar is above it: no screen corner
+                if (portrait) RoundedCornerShape(INNER_CORNER)
                 else RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius, topEnd = INNER_CORNER, bottomEnd = INNER_CORNER),
                 onPlay, onStep, onAf, onSource, onSettings, m,
             )
         }
-        val stations = @Composable { m: Modifier ->
-            // Multiplex bar | space switcher on top, at the place of the SDR one
+        val stations = @Composable { m: Modifier, above: (@Composable (Modifier) -> Unit)? ->
+            // Multiplex bar | space switcher on top, at the place of the SDR one (upright, the
+            // top of the screen, the display under it)
             SpaceCappedPanel(
                 space, onSpace, cornerRadius, portrait, m,
                 head = { hm -> Box(hm.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { MultiplexBar(frequency, d, found, scan, onTune, onScan, onOpenGrid = { grid = true }) } },
+                above = above,
             ) {
                 Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     scan?.let { (i, n) ->
@@ -147,15 +150,12 @@ fun CarRadioScreen(
             }
         }
         if (portrait) {
-            // Same split as the SDR screen: the space switcher falls at the same place
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                display(Modifier.fillMaxWidth().weight(0.42f))
-                stations(Modifier.fillMaxWidth().weight(0.58f))
-            }
+            // The bar on top, as on every page, then the display, then the stations
+            stations(Modifier.fillMaxSize(), display)
         } else {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 display(Modifier.weight(1.15f).fillMaxHeight())
-                stations(Modifier.weight(1f).fillMaxHeight())
+                stations(Modifier.weight(1f).fillMaxHeight(), null)
             }
         }
     }

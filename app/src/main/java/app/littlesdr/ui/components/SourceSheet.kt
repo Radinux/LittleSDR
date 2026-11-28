@@ -1,5 +1,7 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.theme.neuSurface
+import app.littlesdr.ui.theme.neu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Wifi
@@ -89,34 +91,30 @@ fun SourcePanel(
         onDispose { onWatch(false) }
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Source choice as rounded pills (USB receivers vs network sources)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            sources.forEach { name ->
-                val isSel = name == selected
-                val network = name in NETWORK_SOURCES
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable(enabled = !playing && !isSel) { onSelect(name) }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (network) Icons.Default.Wifi else Icons.Default.Usb, null, Modifier.size(18.dp),
-                        tint = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = when {
-                            isSel -> MaterialTheme.colorScheme.onPrimaryContainer
-                            playing -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            else -> MaterialTheme.colorScheme.onSurface
-                        },
-                    )
-                }
+        // Source choice: USB receivers and network sources, in even columns, raised like the
+        // other buttons; the one in use pressed in, in the accent colour
+        val pill = RoundedCornerShape(50)
+        EvenGrid(sources, minCell = 118.dp, hGap = 10.dp, vGap = 10.dp) { name, mod ->
+            val isSel = name == selected
+            val network = name in NETWORK_SOURCES
+            val tint = when {
+                isSel -> MaterialTheme.colorScheme.primary
+                playing -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            Row(
+                mod
+                    .neu(pill, pressed = isSel)
+                    .clip(pill)
+                    .background(neuSurface())
+                    .clickable(enabled = !playing && !isSel) { onSelect(name) }
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (network) Icons.Default.Wifi else Icons.Default.Usb, null, Modifier.size(18.dp), tint = if (isSel) tint else MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                Text(name, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
             }
         }
         if (playing) {

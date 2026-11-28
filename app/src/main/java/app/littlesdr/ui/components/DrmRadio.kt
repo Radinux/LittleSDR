@@ -127,7 +127,7 @@ fun DrmRadioScreen(
         val portrait = maxHeight > maxWidth
         val display = @Composable { m: Modifier ->
             // Upright on top, sideways on the left: the screen's radius in its two corners
-            val shape = if (portrait) RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER)
+            val shape = if (portrait) RoundedCornerShape(INNER_CORNER)
             else RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius, topEnd = INNER_CORNER, bottomEnd = INNER_CORNER)
             DrmDisplay(d, slide, frequency, playing, playEnabled, shape, scheduled, here?.name, spectrum, portrait, onPlay, onStep, m)
         }
@@ -135,19 +135,16 @@ fun DrmRadioScreen(
         val bar = @Composable { m: Modifier ->
             DrmBar(d, playing, source, usb, onSource, onSettings, onStatus = { status = true }, m)
         }
-        val tuning = @Composable { m: Modifier ->
-            DrmTuning(frequency, space, onSpace, cornerRadius, heard, schedule, now, controls, bar, onTune, onForget, onControl, portrait, m)
+        val tuning = @Composable { m: Modifier, above: (@Composable (Modifier) -> Unit)? ->
+            DrmTuning(frequency, space, onSpace, cornerRadius, heard, schedule, now, controls, bar, onTune, onForget, onControl, portrait, m, above)
         }
         if (portrait) {
-            // Same split as the SDR screen: the space switcher falls at the same place
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                display(Modifier.fillMaxWidth().weight(0.42f))
-                tuning(Modifier.fillMaxWidth().weight(0.58f))
-            }
+            // The bar on top, as on every page, then the display, then the tuning
+            tuning(Modifier.fillMaxSize(), display)
         } else {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 display(Modifier.weight(1.1f).fillMaxHeight())
-                tuning(Modifier.weight(1f).fillMaxHeight())
+                tuning(Modifier.weight(1f).fillMaxHeight(), null)
             }
         }
     }
@@ -310,12 +307,13 @@ private fun DrmTuning(
     onControl: (SmAction) -> Unit,
     portrait: Boolean,
     modifier: Modifier,
+    above: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var bands by rememberSaveable { mutableStateOf(false) }
     // Receiver, signal and settings on top, the space switcher beside them at the place of the
     // SDR one
-    SpaceCappedPanel(space, onSpace, cornerRadius, portrait, modifier, head = bar) {
+    SpaceCappedPanel(space, onSpace, cornerRadius, portrait, modifier, head = bar, above = above, aboveWeight = 0.5f) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(if (portrait) 10.dp else 6.dp)) {
             BandSelector(frequency, onTune, onOpenGrid = { bands = true })
             // Fine tuning, 5 kHz steps (the broadcast raster)

@@ -313,7 +313,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         state = stateHolder, view = viewHolder, display = data.display, step = step,
                         onTune = vm::tune, onView = vm::setView, onResetZoom = vm::resetZoom,
                         // On top (upright) or on the left (sideways), something under it
-                        corners = if (portrait) corners.panel(top = true, start = true, end = true) else corners.panel(top = true, start = true),
+                        corners = if (portrait) PanelCorners.Inner else corners.panel(top = true, start = true),
                         maskColor = MaterialTheme.colorScheme.surface,
                         rds = rds,
                         eibi = eibi,
@@ -330,7 +330,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         // The whole view: top (upright) or left (sideways)
                         AppSpace.ADSB -> AdsbMap(
                             adsb, adsbSelected, playing, vm::selectAircraft, Modifier.weight(1f).fillMaxWidth(),
-                            (if (portrait) corners.panel(top = true, start = true, end = true) else corners.panel(top = true, bottom = true, start = true)).shape,
+                            (if (portrait) PanelCorners.Inner else corners.panel(top = true, bottom = true, start = true)).shape,
                         )
                         AppSpace.VOR -> VorCompass(
                             vor, VorStations.at(vorStations, stateHolder.value.vfoFrequency, vor.ident, vm.operatorPosition()), playing,
@@ -343,13 +343,15 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                 }
                 // Right "pill" cut in three: the top bar is split (tabs or title | space
                 // switcher), the selected tab's controls below.
-                val controlPane = @Composable { mod: Modifier ->
+                // Upright, the view goes between the bar (at the top of the screen) and the controls
+                val controlPane = @Composable { mod: Modifier, above: (@Composable (Modifier) -> Unit)?, aboveWeight: Float ->
                     Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = pillBorder(),
-                            shape = RoundedCornerShape(INNER_CORNER),
+                            // Upright, the screen's upper-left corner
+                            shape = (if (portrait) corners.panel(top = true, start = true) else PanelCorners.Inner).shape,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         ) {
                             if (space == AppSpace.SDR) ControlTabBar(tab, onSelect = { tab = it }, modifier = Modifier.fillMaxSize())
@@ -358,11 +360,12 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         SpaceSwitcher(
                             space = space,
                             onSpace = { showSource = false; vm.setSpace(it) },
-                            // Sideways, the screen's upper-right corner
-                            shape = (if (portrait) PanelCorners.Inner else corners.panel(top = true, end = true)).shape,
+                            // The screen's upper-right corner, upright or sideways
+                            shape = corners.panel(top = true, end = true).shape,
                             modifier = Modifier.width(72.dp).fillMaxHeight(),
                         )
                     }
+                    if (above != null) above(Modifier.fillMaxWidth().weight(aboveWeight))
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = pillBorder(),
@@ -373,7 +376,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                             space == AppSpace.SDR -> PanelCorners.Inner
                             else -> corners.panel(bottom = true, start = true, end = true)
                         }.shape,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxWidth().weight(if (above != null) 1f - aboveWeight else 1f),
                     ) {
                         if (space == AppSpace.DAB || space == AppSpace.DRM) Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
                             // No outer scroll here: the station list owns all the height left
@@ -491,15 +494,15 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                 }
                 val frame = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(m, m, m, m)))
                 if (portrait) Column(frame, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    // SDR: the controls need more room than the spectrum
+                    // The bar on top, the view, the controls (SDR: they need more room than the
+                    // spectrum), the joystick at the bottom
                     val top = if (space == AppSpace.SDR) 0.42f else 0.5f
-                    viewPane(Modifier.weight(top).fillMaxWidth())
-                    controlPane(Modifier.weight(1f - top).fillMaxWidth())
+                    controlPane(Modifier.weight(1f).fillMaxWidth(), viewPane, top)
                     if (space == AppSpace.SDR) joystick(Modifier.fillMaxWidth().height(52.dp))
                 } else Row(frame, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     viewPane(Modifier.weight(1f).fillMaxHeight())
                     // 330 dp: just what the widest rows need, the rest goes to the waterfall
-                    controlPane(Modifier.width(330.dp).fillMaxHeight())
+                    controlPane(Modifier.width(330.dp).fillMaxHeight(), null, 0f)
                 }
             }
 

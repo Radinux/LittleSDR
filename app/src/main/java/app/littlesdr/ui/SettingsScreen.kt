@@ -1,5 +1,6 @@
 package app.littlesdr.ui
 
+import app.littlesdr.ui.components.EvenGrid
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
 import androidx.compose.material3.RadioButton
@@ -215,10 +216,10 @@ private fun AppearanceSection(a: Appearance, onChange: (Appearance) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SettingLabel("Couleur d'accent", if (accentEnabled) null else "Désactive les couleurs dynamiques pour choisir")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Accent.entries.forEach { accent ->
+            // Even columns: every circle under the one above, whatever its name's length
+            EvenGrid(Accent.entries, minCell = 64.dp, hGap = 8.dp, vGap = 12.dp) { accent, mod ->
                     val selected = a.accent == accent.ordinal
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(mod, horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(
                             Modifier
                                 .size(48.dp)
@@ -240,9 +241,8 @@ private fun AppearanceSection(a: Appearance, onChange: (Appearance) -> Unit) {
                             if (selected) Icon(Icons.Default.Check, null, tint = Color(accent.onPrimary))
                         }
                         Spacer(Modifier.height(4.dp))
-                        Text(accent.label, style = MaterialTheme.typography.labelSmall)
+                        Text(accent.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
-                }
             }
         }
     }

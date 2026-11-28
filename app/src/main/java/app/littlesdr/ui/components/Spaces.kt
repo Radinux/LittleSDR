@@ -130,7 +130,8 @@ fun SpaceSwitcher(space: AppSpace, onSpace: (AppSpace) -> Unit, shape: Shape, mo
 /**
  * A control panel cut like the SDR one: a 64 dp top bar split in two ([head] | the space
  * switcher, 72 dp, at the top right corner), the panel's body below. Every space keeps the
- * switcher at the same place.
+ * switcher at the same place. Upright, [above] (the page's display) goes between the bar, at
+ * the top of the screen, and the body.
  */
 @Composable
 fun SpaceCappedPanel(
@@ -142,30 +143,35 @@ fun SpaceCappedPanel(
     portrait: Boolean,
     modifier: Modifier = Modifier,
     head: @Composable (Modifier) -> Unit = { SpaceTitle(space, it) },
+    above: (@Composable (Modifier) -> Unit)? = null,
+    aboveWeight: Float = 0.42f,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val r = cornerRadius
     val cs = MaterialTheme.colorScheme
+    // The bar at the top of the screen (upright) or of the right side (sideways)
+    val top = portrait && above != null
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Surface(
                 color = cs.surfaceContainerLow,
                 border = pillBorder(),
-                shape = RoundedCornerShape(INNER_CORNER),
+                shape = RoundedCornerShape(topStart = if (top) r else INNER_CORNER, topEnd = INNER_CORNER, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { head(Modifier.fillMaxSize()) }
             SpaceSwitcher(
                 space = space,
                 onSpace = onSpace,
-                shape = RoundedCornerShape(topStart = INNER_CORNER, topEnd = if (portrait) INNER_CORNER else r, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER),
+                shape = RoundedCornerShape(topStart = INNER_CORNER, topEnd = if (portrait && !top) INNER_CORNER else r, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER),
                 modifier = Modifier.width(72.dp).fillMaxHeight(),
             )
         }
+        if (above != null) above(Modifier.fillMaxWidth().weight(aboveWeight))
         Surface(
             color = cs.surfaceContainerLow,
             border = pillBorder(),
             shape = RoundedCornerShape(topStart = INNER_CORNER, topEnd = INNER_CORNER, bottomStart = if (portrait) r else INNER_CORNER, bottomEnd = r),
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(if (above != null) 1f - aboveWeight else 1f),
         ) { Column(Modifier.fillMaxSize(), content = content) }
     }
 }
