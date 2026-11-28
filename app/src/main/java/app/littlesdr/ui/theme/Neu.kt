@@ -26,7 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -44,8 +46,9 @@ import androidx.compose.ui.unit.dp
 /*
  * Neumorphism, after costachung/neumorphic (SwiftUI, MIT): a control is made of the same
  * material as the panel it sits on. Two soft shadows of the panel's own colour, one darker
- * down-right and one lighter up-left, lift it out of the surface; pressed (or a selected
- * chip), the same pair falls inside it instead and it is hollow. The accent only colours its
+ * down-right and one lighter up-left, lift it out of the surface; its face is a shallow dish
+ * (a faint gradient, no edge). Pressed (or a selected chip), the shadows fall inside it and
+ * it is hollow. The accent only colours its
  * icon or label, except for the main action (filled button).
  *
  * The Material buttons below are drop-in replacements (same parameters): only the import
@@ -79,6 +82,10 @@ fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSur
     val (darkC, lightC) = shadows(surface)
     val dark = darkC.toArgb()
     val light = lightC.toArgb()
+    // The dish at rest: a shade over whatever the button's fill is, so it suits the accent too
+    val night = surface.luminance() < 0.5f
+    val dishDark = Color.Black.copy(alpha = if (night) 0.22f else 0.07f)
+    val dishLight = Color.White.copy(alpha = if (night) 0.07f else 0.45f)
     return drawWithCache {
         val d = (minOf(size.width, size.height) * 0.08f).coerceIn(2.dp.toPx(), 6.dp.toPx())
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
@@ -98,6 +105,19 @@ fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSur
         val outLight = paint(light, d * 1.1f)
         val inDark = paint(dark, d * 0.8f)
         val inLight = paint(light, d * 0.8f)
+        // Concave: shaded under the upper-left rim, lit toward the lower-right, fading out
+        // smoothly toward the middle (eased stops: no band where a gradient ends), so no edge
+        // shows anywhere
+        fun eased(c: Color, from: Float, to: Float): Brush {
+            val stops = (0..8).map { i ->
+                val t = i / 8f
+                val x = ((t - from) / (to - from)).coerceIn(0f, 1f)
+                t to c.copy(alpha = c.alpha * (x * x * (3 - 2 * x)))
+            }.toTypedArray()
+            return Brush.linearGradient(*stops, start = Offset.Zero, end = Offset(size.width, size.height))
+        }
+        val dishShade = eased(dishDark, 0.6f, 0f)
+        val dishLit = eased(dishLight, 0.45f, 1f)
         onDrawWithContent {
             if (!pressed) {
                 drawIntoCanvas { c ->
@@ -107,6 +127,10 @@ fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSur
                 }
             }
             drawContent()
+            if (!pressed) {
+                drawPath(path, dishShade)
+                drawPath(path, dishLit)
+            }
             if (pressed) {
                 drawIntoCanvas { c ->
                     val nc = c.nativeCanvas
