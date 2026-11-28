@@ -289,6 +289,16 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         modifier = m,
                     )
                 }
+                // Rate joystick: deflection = tuning speed, springs back to stop
+                val joystick = @Composable { m: Modifier ->
+                    TuningJoystick(
+                        frequency = { stateHolder.value.vfoFrequency },
+                        span = { viewHolder.value.bandwidth.takeIf { it > 0 } ?: stateHolder.value.sampleRate },
+                        step = { vm.stepFor(stateHolder.value.mode) },
+                        onTune = vm::tune,
+                        modifier = m,
+                    )
+                }
                 val viewPane = @Composable { mod: Modifier ->
                     Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Spectrum: big in SDR; a strip above the picture (LRPT) or the player (DRM),
@@ -306,14 +316,8 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         ).fillMaxWidth(),
                     )
                     when (space) {
-                        AppSpace.SDR -> TuningJoystick(
-                            // Rate joystick: deflection = tuning speed, springs back to stop
-                            frequency = { stateHolder.value.vfoFrequency },
-                            span = { viewHolder.value.bandwidth.takeIf { it > 0 } ?: stateHolder.value.sampleRate },
-                            step = { vm.stepFor(stateHolder.value.mode) },
-                            onTune = vm::tune,
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                        )
+                        // Upright, the joystick goes to the bottom of the screen, under the thumb
+                        AppSpace.SDR -> if (!portrait) joystick(Modifier.fillMaxWidth().height(52.dp))
                         AppSpace.LRPT -> LrptImagePanel(lrptImage, lrpt, playing, Modifier.weight(0.62f).fillMaxWidth())
                         AppSpace.DRM -> player(Modifier.weight(0.66f).fillMaxWidth())
                         AppSpace.ADSB -> AdsbMap(adsb, adsbSelected, playing, vm::selectAircraft, Modifier.weight(1f).fillMaxWidth())
@@ -471,6 +475,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                     val top = if (space == AppSpace.SDR) 0.42f else 0.5f
                     viewPane(Modifier.weight(top).fillMaxWidth())
                     controlPane(Modifier.weight(1f - top).fillMaxWidth())
+                    if (space == AppSpace.SDR) joystick(Modifier.fillMaxWidth().height(52.dp))
                 } else Row(frame, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     viewPane(Modifier.weight(1f).fillMaxHeight())
                     // 330 dp: just what the widest rows need, the rest goes to the waterfall
