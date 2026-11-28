@@ -20,7 +20,8 @@ data class ScreenCorners(
 
 /**
  * Reads the real corner radius (Android 12+). A margin of ~0.15·r (half the 0.3·r a corner cuts
- * into the diagonal) keeps content clear while staying tight; inner corners stay concentric.
+ * into the diagonal) keeps content clear while staying tight; inner corners are a little
+ * squarer than concentric ones.
  */
 @Composable
 fun rememberScreenCorners(): ScreenCorners {
@@ -36,6 +37,7 @@ fun rememberScreenCorners(): ScreenCorners {
         } else 0
         val radius = with(density) { radiusPx.toDp() }
         val margin = max(radius * 0.15f + 2.dp, 5.dp)
-        ScreenCorners(margin = margin, innerRadius = max(radius - margin, 16.dp))
+        // Two thirds of the concentric radius: rounded like the screen, but a little squarer
+        ScreenCorners(margin = margin, innerRadius = max((radius - margin) * 0.66f, 14.dp))
     }
 }
