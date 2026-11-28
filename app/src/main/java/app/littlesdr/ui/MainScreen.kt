@@ -1,5 +1,7 @@
 package app.littlesdr.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import app.littlesdr.ui.theme.LocalNeuSurface
 import app.littlesdr.engine.VorStations
 import app.littlesdr.ui.components.VorCompass
 import app.littlesdr.ui.components.VorPanel
@@ -494,6 +496,8 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                             .fillMaxWidth(0.92f)
                             .heightIn(max = (conf.screenHeightDp * 0.85f).dp),
                     ) {
+                        // The dialog is lighter than the panels: the buttons are made of its material
+                        CompositionLocalProvider(LocalNeuSurface provides MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Column(Modifier.padding(top = 8.dp, bottom = 16.dp)) {
                             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (usb != null) Icons.Default.Usb else Icons.Default.Router, null, tint = MaterialTheme.colorScheme.primary)
@@ -502,6 +506,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                                 IconButton(onClick = { showSource = false }) { Icon(Icons.Default.Close, "Fermer") }
                             }
                             Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) { sourcePanel() }
+                        }
                         }
                     }
                 }

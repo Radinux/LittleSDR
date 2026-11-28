@@ -3,6 +3,7 @@ package app.littlesdr.ui.theme
 import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -19,12 +20,13 @@ import androidx.compose.material3.SelectableChipElevation
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -39,69 +42,81 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /*
- * Neumorphism: the buttons look moulded in the panel. Outside, a soft shadow down-right and a
- * faint light up-left lift them; inside, past a flat rim, the same light the other way round
- * hollows them out (shadow under the top-left edge of the dip, light along the bottom-right one).
+ * Neumorphism, after costachung/neumorphic (SwiftUI, MIT): a control is made of the same
+ * material as the panel it sits on. Two soft shadows of the panel's own colour, one darker
+ * down-right and one lighter up-left, lift it out of the surface; pressed (or a selected
+ * chip), the same pair falls inside it instead and it is hollow. The accent only colours its
+ * icon or label, except for the main action (filled button).
  *
  * The Material buttons below are drop-in replacements (same parameters): only the import
  * changes. The touch target keeps its 48 dp (around the button, as Material does), but the
  * effect follows the visible shape.
  */
 
+/** The colour of the panel the controls sit on (their material and their shadows' base) */
+val LocalNeuSurface = compositionLocalOf<Color?> { null }
+
+@Composable
+fun neuSurface(): Color = LocalNeuSurface.current ?: MaterialTheme.colorScheme.surfaceContainerLow
+
+/** Shadow pair for a surface: darker below-right, lighter above-left */
+@Composable
+private fun shadows(surface: Color): Pair<Color, Color> {
+    val dark = surface.luminance() < 0.5f
+    return if (dark) {
+        lerp(surface, Color.Black, 0.55f) to lerp(surface, Color.White, 0.10f)
+    } else {
+        lerp(surface, Color(0xFF8C9AB4), 0.35f) to Color.White
+    }
+}
+
 /**
- * Neumorphic relief on a component of this [shape]: raised outside ([raised]), hollow inside.
- * The hollow starts [inset] inside the edge: a flat rim, then the dip. Drawn around and over
- * the component (the inner shadow lies on its face, under nothing).
+ * Neumorphic relief on a component of this [shape]: raised ([pressed] false) or hollow
+ * (pressed). The shadows' size follows the component's (about 8 % of its smaller side).
  */
 @Composable
-fun Modifier.neu(shape: Shape, raised: Boolean = true, depth: Dp = 2.5.dp, inset: Dp = 3.5.dp): Modifier {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val shadow = Color.Black.copy(alpha = if (dark) 0.55f else 0.20f).toArgb()
-    val light = Color.White.copy(alpha = if (dark) 0.10f else 0.90f).toArgb()
-    val innerShadow = Color.Black.copy(alpha = if (dark) 0.60f else 0.22f).toArgb()
-    val innerLight = Color.White.copy(alpha = if (dark) 0.12f else 0.75f).toArgb()
+fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSurface()): Modifier {
+    val (darkC, lightC) = shadows(surface)
+    val dark = darkC.toArgb()
+    val light = lightC.toArgb()
     return drawWithCache {
-        val d = depth.toPx()
+        val d = (minOf(size.width, size.height) * 0.08f).coerceIn(2.dp.toPx(), 6.dp.toPx())
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-        // The hollow: the same shape, a rim's width smaller all round (the whole face if too small)
-        val i = inset.toPx().coerceAtMost(minOf(size.width, size.height) / 4f)
-        val hollow = Path().apply {
-            addOutline(shape.createOutline(Size(size.width - 2 * i, size.height - 2 * i), layoutDirection, this@drawWithCache))
-            translate(Offset(i, i))
-        }
-        // Everything outside the hollow: shifted, its blurred edge falls inside (inner shadow)
+        // Everything outside the shape: shifted, its blurred edge falls inside (inner shadow)
         val frame = Path().apply {
             fillType = PathFillType.EvenOdd
             addRect(Rect(-size.width, -size.height, size.width * 2, size.height * 2))
-            addPath(hollow)
+            addPath(path)
         }
         val p = path.asAndroidPath()
-        val h = hollow.asAndroidPath()
         val f = frame.asAndroidPath()
         fun paint(argb: Int, blur: Float) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = argb
             maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
         }
-        val outShadow = paint(shadow, d * 2f)
-        val outLight = paint(light, d * 2f)
-        val inShadow = paint(innerShadow, d * 1.6f)
-        val inLight = paint(innerLight, d * 1.6f)
+        val outDark = paint(dark, d * 1.1f)
+        val outLight = paint(light, d * 1.1f)
+        val inDark = paint(dark, d * 0.8f)
+        val inLight = paint(light, d * 0.8f)
         onDrawWithContent {
-            drawIntoCanvas { c ->
-                val nc = c.nativeCanvas
-                if (raised) {
-                    nc.save(); nc.translate(d, d); nc.drawPath(p, outShadow); nc.restore()
+            if (!pressed) {
+                drawIntoCanvas { c ->
+                    val nc = c.nativeCanvas
+                    nc.save(); nc.translate(d, d); nc.drawPath(p, outDark); nc.restore()
                     nc.save(); nc.translate(-d, -d); nc.drawPath(p, outLight); nc.restore()
                 }
             }
             drawContent()
-            drawIntoCanvas { c ->
-                val nc = c.nativeCanvas
-                nc.save()
-                nc.clipPath(h)
-                nc.save(); nc.translate(d, d); nc.drawPath(f, inShadow); nc.restore()
-                nc.save(); nc.translate(-d, -d); nc.drawPath(f, inLight); nc.restore()
-                nc.restore()
+            if (pressed) {
+                drawIntoCanvas { c ->
+                    val nc = c.nativeCanvas
+                    val k = d * 0.7f
+                    nc.save()
+                    nc.clipPath(p)
+                    nc.save(); nc.translate(k, k); nc.drawPath(f, inDark); nc.restore()
+                    nc.save(); nc.translate(-k, -k); nc.drawPath(f, inLight); nc.restore()
+                    nc.restore()
+                }
             }
         }
     }
@@ -110,17 +125,26 @@ fun Modifier.neu(shape: Shape, raised: Boolean = true, depth: Dp = 2.5.dp, inset
 /**
  * Hosts a Material component with the effect: [modifier] (size, weight…) applies to the host,
  * which passes its minimum size on; the component draws at its visible size (its own 48 dp
- * margin is off, the host keeps the room instead).
+ * margin is off, the host keeps the room instead). Pressed, it sinks in.
  */
 @Composable
-private fun NeuHost(modifier: Modifier, shape: Shape, raised: Boolean, content: @Composable (Modifier) -> Unit) {
+private fun NeuHost(
+    modifier: Modifier,
+    shape: Shape,
+    interactionSource: MutableInteractionSource?,
+    sunk: Boolean = false,
+    content: @Composable (Modifier, MutableInteractionSource) -> Unit,
+) {
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     Box(modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center, propagateMinConstraints = true) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-            content(Modifier.neu(shape, raised))
+            content(Modifier.neu(shape, pressed = pressed || sunk), source)
         }
     }
 }
 
+/** Main action (play...): the accent colour, raised like the others */
 @Composable
 fun FilledIconButton(
     onClick: () -> Unit,
@@ -130,21 +154,26 @@ fun FilledIconButton(
     colors: IconButtonColors = IconButtonDefaults.filledIconButtonColors(),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
-) = NeuHost(modifier, shape, raised = true) { m ->
-    androidx.compose.material3.FilledIconButton(onClick, m, enabled, shape, colors, interactionSource, content)
+) = NeuHost(modifier, shape, interactionSource) { m, s ->
+    androidx.compose.material3.FilledIconButton(onClick, m, enabled, shape, colors, s, content)
 }
 
+/** Secondary round buttons: the panel's material, the icon in the accent colour */
 @Composable
 fun FilledTonalIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = IconButtonDefaults.filledShape,
-    colors: IconButtonColors = IconButtonDefaults.filledTonalIconButtonColors(),
+    colors: IconButtonColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = neuSurface(),
+        contentColor = MaterialTheme.colorScheme.primary,
+        disabledContainerColor = neuSurface(),
+    ),
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
-) = NeuHost(modifier, shape, raised = true) { m ->
-    androidx.compose.material3.FilledTonalIconButton(onClick, m, enabled, shape, colors, interactionSource, content)
+) = NeuHost(modifier, shape, interactionSource) { m, s ->
+    androidx.compose.material3.FilledTonalIconButton(onClick, m, enabled, shape, colors, s, content)
 }
 
 @Composable
@@ -159,44 +188,49 @@ fun Button(
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
-) = NeuHost(modifier, shape, raised = true) { m ->
-    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) = NeuHost(modifier, shape, interactionSource) { m, s ->
+    androidx.compose.material3.Button(onClick, m, enabled, shape, colors, elevation, border, contentPadding, s, content)
 }
 
+/** Secondary buttons: the panel's material, the label in the accent colour */
 @Composable
 fun FilledTonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = ButtonDefaults.filledTonalShape,
-    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
+    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(
+        containerColor = neuSurface(),
+        contentColor = MaterialTheme.colorScheme.primary,
+        disabledContainerColor = neuSurface(),
+    ),
     elevation: ButtonElevation? = null,
     border: BorderStroke? = null,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
-) = NeuHost(modifier, shape, raised = true) { m ->
-    androidx.compose.material3.FilledTonalButton(onClick, m, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) = NeuHost(modifier, shape, interactionSource) { m, s ->
+    androidx.compose.material3.FilledTonalButton(onClick, m, enabled, shape, colors, elevation, border, contentPadding, s, content)
 }
 
-/** Outlined: no relief outside (it has no fill to lift), hollow inside */
+/** Outlined: like the secondary buttons (the relief replaces the outline) */
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = ButtonDefaults.outlinedShape,
-    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(),
+    colors: ButtonColors = ButtonDefaults.outlinedButtonColors(containerColor = neuSurface()),
     elevation: ButtonElevation? = null,
-    border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled),
+    border: BorderStroke? = null,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
-) = NeuHost(modifier, shape, raised = false) { m ->
-    androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+) = NeuHost(modifier, shape, interactionSource) { m, s ->
+    androidx.compose.material3.OutlinedButton(onClick, m, enabled, shape, colors, elevation, border, contentPadding, s, content)
 }
 
-/** Chips: hollow inside; the selected one also stands out */
+/** Chips: raised; the selected one pressed in, its label in the accent colour */
 @Composable
 fun FilterChip(
     selected: Boolean,
@@ -207,10 +241,17 @@ fun FilterChip(
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
     shape: Shape = FilterChipDefaults.shape,
-    colors: SelectableChipColors = FilterChipDefaults.filterChipColors(),
+    colors: SelectableChipColors = FilterChipDefaults.filterChipColors(
+        containerColor = neuSurface(),
+        selectedContainerColor = neuSurface(),
+        selectedLabelColor = MaterialTheme.colorScheme.primary,
+        selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+        selectedTrailingIconColor = MaterialTheme.colorScheme.primary,
+        disabledContainerColor = neuSurface(),
+    ),
     elevation: SelectableChipElevation? = null,
-    border: BorderStroke? = FilterChipDefaults.filterChipBorder(enabled, selected),
+    border: BorderStroke? = null,
     interactionSource: MutableInteractionSource? = null,
-) = NeuHost(modifier, shape, raised = selected) { m ->
-    androidx.compose.material3.FilterChip(selected, onClick, label, m, enabled, leadingIcon, trailingIcon, shape, colors, elevation, border, interactionSource)
+) = NeuHost(modifier, shape, interactionSource, sunk = selected) { m, s ->
+    androidx.compose.material3.FilterChip(selected, onClick, label, m, enabled, leadingIcon, trailingIcon, shape, colors, elevation, border, s)
 }
