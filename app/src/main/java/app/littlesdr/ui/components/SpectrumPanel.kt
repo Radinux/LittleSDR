@@ -91,6 +91,8 @@ fun SpectrumPanel(
     onResetZoom: () -> Unit,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 0.dp,
+    /** Per-corner radii (the panel's place on screen); else [cornerRadius] all round */
+    corners: app.littlesdr.ui.PanelCorners? = null,
     maskColor: Color = Color.Transparent,
     rds: RdsInfo = RdsInfo(),
     eibi: List<EiBiEntry> = emptyList(),
@@ -191,7 +193,7 @@ fun SpectrumPanel(
                 val y = specH * (1f - (db - display.dbMin) / dbSpan)
                 drawLine(gridColor, Offset(0f, y), Offset(w, y), 1f)
                 // No label inside the rounded top-left corner
-                if (y > maxOf(12.dp.toPx(), cornerRadius.toPx() * 0.8f) && y < specH - 14.dp.toPx()) {
+                if (y > maxOf(12.dp.toPx(), (corners?.top ?: cornerRadius).toPx() * 0.8f) && y < specH - 14.dp.toPx()) {
                     drawText(measurer, "${db.toInt()}", Offset(4.dp.toPx(), y - 13.dp.toPx()), labelStyle)
                 }
                 db += 10f
@@ -299,25 +301,26 @@ fun SpectrumPanel(
 
         // Rounded corners: the Vulkan SurfaceView can't be clipped by Compose,
         // so paint the outside of a rounded rect in the background color on top of it.
-        if (cornerRadius > 0.dp) {
+        val pc = corners ?: app.littlesdr.ui.PanelCorners(cornerRadius, cornerRadius, cornerRadius, cornerRadius)
+        if (pc.top > 0.dp || pc.bottomStart > 0.dp || pc.bottomEnd > 0.dp) {
             val outline = pillOutline()
             Canvas(Modifier.fillMaxSize().graphicsLayer()) { // static: recorded once
-                val r = cornerRadius.toPx()
+                fun rr(inset: Float) = RoundRect(
+                    inset, inset, size.width - inset, size.height - inset,
+                    topLeftCornerRadius = CornerRadius(pc.topStart.toPx() - inset),
+                    topRightCornerRadius = CornerRadius(pc.topEnd.toPx() - inset),
+                    bottomRightCornerRadius = CornerRadius(pc.bottomEnd.toPx() - inset),
+                    bottomLeftCornerRadius = CornerRadius(pc.bottomStart.toPx() - inset),
+                )
                 val mask = Path().apply {
                     fillType = PathFillType.EvenOdd
                     addRect(Rect(0f, 0f, size.width, size.height))
-                    addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
+                    addRoundRect(rr(0f))
                 }
                 drawPath(mask, maskColor)
                 // The panel's outline, like the other pills
                 val w = 1.dp.toPx()
-                drawRoundRect(
-                    outline,
-                    topLeft = androidx.compose.ui.geometry.Offset(w / 2, w / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
-                    cornerRadius = CornerRadius(r - w / 2, r - w / 2),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(w),
-                )
+                drawPath(Path().apply { addRoundRect(rr(w / 2)) }, outline, style = androidx.compose.ui.graphics.drawscope.Stroke(w))
             }
         }
     }

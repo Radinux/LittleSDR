@@ -1,5 +1,7 @@
 package app.littlesdr.ui
 
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.compose.runtime.Composable
@@ -20,8 +22,8 @@ data class ScreenCorners(
 
 /**
  * Reads the real corner radius (Android 12+). A margin of ~0.15·r (half the 0.3·r a corner cuts
- * into the diagonal) keeps content clear while staying tight; inner corners are a little
- * squarer than concentric ones.
+ * into the diagonal) keeps content clear while staying tight. Panels take the screen's
+ * (concentric) radius where they sit in a corner of the screen, [INNER_CORNER] everywhere else.
  */
 @Composable
 fun rememberScreenCorners(): ScreenCorners {
@@ -37,7 +39,25 @@ fun rememberScreenCorners(): ScreenCorners {
         } else 0
         val radius = with(density) { radiusPx.toDp() }
         val margin = max(radius * 0.15f + 2.dp, 5.dp)
-        // Two thirds of the concentric radius: rounded like the screen, but a little squarer
-        ScreenCorners(margin = margin, innerRadius = max((radius - margin) * 0.66f, 14.dp))
+        ScreenCorners(margin = margin, innerRadius = max(radius - margin, 16.dp))
     }
+}
+
+/** Corners of panels away from the screen's corners (between panels, along a straight edge) */
+val INNER_CORNER = 12.dp
+
+/** A panel's four corner radii (start / end: left / right) */
+data class PanelCorners(val topStart: Dp, val topEnd: Dp, val bottomStart: Dp, val bottomEnd: Dp) {
+    val shape: Shape get() = RoundedCornerShape(topStart = topStart, topEnd = topEnd, bottomEnd = bottomEnd, bottomStart = bottomStart)
+    val top: Dp get() = maxOf(topStart, topEnd)
+
+    companion object {
+        val Inner = PanelCorners(INNER_CORNER, INNER_CORNER, INNER_CORNER, INNER_CORNER)
+    }
+}
+
+/** Corners of a panel sitting against these sides of the screen: the screen's radius where two meet */
+fun ScreenCorners.panel(top: Boolean = false, bottom: Boolean = false, start: Boolean = false, end: Boolean = false): PanelCorners {
+    fun c(a: Boolean, b: Boolean) = if (a && b) innerRadius else INNER_CORNER
+    return PanelCorners(c(top, start), c(top, end), c(bottom, start), c(bottom, end))
 }

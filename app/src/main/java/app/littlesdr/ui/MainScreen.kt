@@ -1,5 +1,7 @@
 package app.littlesdr.ui
 
+import app.littlesdr.ui.PanelCorners
+import app.littlesdr.ui.INNER_CORNER
 import androidx.compose.runtime.CompositionLocalProvider
 import app.littlesdr.ui.theme.LocalNeuSurface
 import app.littlesdr.engine.VorStations
@@ -261,7 +263,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         SpectrumPanel(
                             state = stateHolder, view = viewHolder, display = data.display, step = step,
                             onTune = vm::tune, onView = vm::setView, onResetZoom = vm::resetZoom,
-                            cornerRadius = 16.dp,
+                            cornerRadius = INNER_CORNER,
                             maskColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             rds = rds,
                             eibi = emptyList(),
@@ -285,7 +287,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         d = digital, slide = slide, isDab = space == AppSpace.DAB, frequency = stateHolder.value.vfoFrequency,
                         playing = playing, playEnabled = ready, volume = controls.volume,
                         onPlay = vm::togglePlay, onVolume = vm::setVolume, onAudioSettings = { audioSheet = true },
-                        cornerRadius = r,
+                        cornerRadius = INNER_CORNER,
                         modifier = m,
                     )
                 }
@@ -299,6 +301,8 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         modifier = m,
                     )
                 }
+                // What comes under the spectrum in the view: the screen's lower-left corner sideways
+                val lowerView = if (portrait) PanelCorners.Inner else corners.panel(bottom = true, start = true)
                 val viewPane = @Composable { mod: Modifier ->
                     Column(mod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     // Spectrum: big in SDR; a strip above the picture (LRPT) or the player (DRM),
@@ -307,7 +311,8 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                     if (space != AppSpace.ADSB) SpectrumPanel(
                         state = stateHolder, view = viewHolder, display = data.display, step = step,
                         onTune = vm::tune, onView = vm::setView, onResetZoom = vm::resetZoom,
-                        cornerRadius = corners.innerRadius,
+                        // On top (upright) or on the left (sideways), something under it
+                        corners = if (portrait) corners.panel(top = true, start = true, end = true) else corners.panel(top = true, start = true),
                         maskColor = MaterialTheme.colorScheme.surface,
                         rds = rds,
                         eibi = eibi,
@@ -318,12 +323,18 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                     when (space) {
                         // Upright, the joystick goes to the bottom of the screen, under the thumb
                         AppSpace.SDR -> if (!portrait) joystick(Modifier.fillMaxWidth().height(52.dp))
-                        AppSpace.LRPT -> LrptImagePanel(lrptImage, lrpt, playing, Modifier.weight(0.62f).fillMaxWidth())
+                        // Under the spectrum: in the screen's lower-left corner when sideways
+                        AppSpace.LRPT -> LrptImagePanel(lrptImage, lrpt, playing, Modifier.weight(0.62f).fillMaxWidth(), lowerView.shape)
                         AppSpace.DRM -> player(Modifier.weight(0.66f).fillMaxWidth())
-                        AppSpace.ADSB -> AdsbMap(adsb, adsbSelected, playing, vm::selectAircraft, Modifier.weight(1f).fillMaxWidth())
+                        // The whole view: top (upright) or left (sideways)
+                        AppSpace.ADSB -> AdsbMap(
+                            adsb, adsbSelected, playing, vm::selectAircraft, Modifier.weight(1f).fillMaxWidth(),
+                            (if (portrait) corners.panel(top = true, start = true, end = true) else corners.panel(top = true, bottom = true, start = true)).shape,
+                        )
                         AppSpace.VOR -> VorCompass(
                             vor, VorStations.at(vorStations, stateHolder.value.vfoFrequency, vor.ident, vm.operatorPosition()), playing,
                             Modifier.weight(0.62f).fillMaxWidth(),
+                            lowerView.shape,
                         )
                         AppSpace.DAB -> Unit
                     }
@@ -337,7 +348,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             border = pillBorder(),
-                            shape = RoundedCornerShape(topStart = r, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                            shape = RoundedCornerShape(INNER_CORNER),
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         ) {
                             if (space == AppSpace.SDR) ControlTabBar(tab, onSelect = { tab = it }, modifier = Modifier.fillMaxSize())
@@ -346,14 +357,21 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                         SpaceSwitcher(
                             space = space,
                             onSpace = { showSource = false; vm.setSpace(it) },
-                            shape = RoundedCornerShape(topStart = 6.dp, topEnd = r, bottomStart = 6.dp, bottomEnd = 6.dp),
+                            // Sideways, the screen's upper-right corner
+                            shape = (if (portrait) PanelCorners.Inner else corners.panel(top = true, end = true)).shape,
                             modifier = Modifier.width(72.dp).fillMaxHeight(),
                         )
                     }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = pillBorder(),
-                        shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = r, bottomEnd = r),
+                        // The screen's lower corners: both upright (unless the joystick is under it),
+                        // the right one sideways
+                        shape = when {
+                            !portrait -> corners.panel(bottom = true, end = true)
+                            space == AppSpace.SDR -> PanelCorners.Inner
+                            else -> corners.panel(bottom = true, start = true, end = true)
+                        }.shape,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                     ) {
                         if (space == AppSpace.DAB || space == AppSpace.DRM) Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {

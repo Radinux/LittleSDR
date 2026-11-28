@@ -1,5 +1,6 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.INNER_CORNER
 import app.littlesdr.ui.theme.pillBorder
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
@@ -115,14 +116,17 @@ fun CarRadioScreen(
         val portrait = maxHeight > maxWidth
         val display = @Composable { m: Modifier ->
             CarDisplay(
-                d, slide, frequency, playing, playEnabled, af, afSearching, source, usb, cornerRadius,
+                d, slide, frequency, playing, playEnabled, af, afSearching, source, usb,
+                // Upright on top, sideways on the left: the screen's radius in its two corners
+                if (portrait) RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER)
+                else RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius, topEnd = INNER_CORNER, bottomEnd = INNER_CORNER),
                 onPlay, onStep, onAf, onSource, onSettings, m,
             )
         }
         val stations = @Composable { m: Modifier ->
             // Multiplex bar | space switcher on top, at the place of the SDR one
             SpaceCappedPanel(
-                space, onSpace, cornerRadius, m,
+                space, onSpace, cornerRadius, portrait, m,
                 head = { hm -> Box(hm.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { MultiplexBar(frequency, d, found, scan, onTune, onScan, onOpenGrid = { grid = true }) } },
             ) {
                 Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -172,7 +176,7 @@ private fun CarDisplay(
     afSearching: Boolean,
     source: String,
     usb: Boolean,
-    cornerRadius: Dp,
+    shape: androidx.compose.ui.graphics.Shape,
     onPlay: () -> Unit,
     onStep: (Int) -> Unit,
     onAf: (Boolean) -> Unit,
@@ -182,7 +186,7 @@ private fun CarDisplay(
 ) {
     val cs = MaterialTheme.colorScheme
     var status by rememberSaveable { mutableStateOf(false) }
-    Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(cornerRadius), border = pillBorder(), modifier = modifier) {
+    Surface(color = cs.surfaceContainerLow, shape = shape, border = pillBorder(), modifier = modifier) {
         SlideBackdrop(slide.takeIf { playing })
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // Top bar: receiver, AF, signal, settings (the space switcher is on the stations panel)

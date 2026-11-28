@@ -57,11 +57,11 @@ private fun deg(d: Double) = String.format(Locale.FRANCE, "%03.0f°", ((d % 360)
  * an arrow along the radial we are on, its value in big.
  */
 @Composable
-fun VorCompass(v: VorState, station: VorStation?, playing: Boolean, modifier: Modifier = Modifier) {
+fun VorCompass(v: VorState, station: VorStation?, playing: Boolean, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(app.littlesdr.ui.INNER_CORNER)) {
     val cs = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
     val radial = v.radial.takeIf { playing }
-    Surface(color = cs.surfaceContainerLowest, shape = RoundedCornerShape(20.dp), border = pillBorder(), modifier = modifier) {
+    Surface(color = cs.surfaceContainerLowest, shape = shape, border = pillBorder(), modifier = modifier) {
         Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().padding(bottom = if (radial == null) 34.dp else 0.dp)) {
                 val c = center

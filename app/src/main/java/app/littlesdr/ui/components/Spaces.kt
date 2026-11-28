@@ -1,5 +1,6 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.INNER_CORNER
 import app.littlesdr.ui.theme.pillBorder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -135,7 +136,10 @@ fun SpaceSwitcher(space: AppSpace, onSpace: (AppSpace) -> Unit, shape: Shape, mo
 fun SpaceCappedPanel(
     space: AppSpace,
     onSpace: (AppSpace) -> Unit,
+    /** The screen's radius, for the corners in a corner of the screen */
     cornerRadius: Dp,
+    /** Upright: the panel is the screen's bottom part; sideways its right part */
+    portrait: Boolean,
     modifier: Modifier = Modifier,
     head: @Composable (Modifier) -> Unit = { SpaceTitle(space, it) },
     content: @Composable ColumnScope.() -> Unit,
@@ -147,20 +151,20 @@ fun SpaceCappedPanel(
             Surface(
                 color = cs.surfaceContainerLow,
                 border = pillBorder(),
-                shape = RoundedCornerShape(topStart = r, topEnd = 6.dp, bottomStart = 6.dp, bottomEnd = 6.dp),
+                shape = RoundedCornerShape(INNER_CORNER),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             ) { head(Modifier.fillMaxSize()) }
             SpaceSwitcher(
                 space = space,
                 onSpace = onSpace,
-                shape = RoundedCornerShape(topStart = 6.dp, topEnd = r, bottomStart = 6.dp, bottomEnd = 6.dp),
+                shape = RoundedCornerShape(topStart = INNER_CORNER, topEnd = if (portrait) INNER_CORNER else r, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER),
                 modifier = Modifier.width(72.dp).fillMaxHeight(),
             )
         }
         Surface(
             color = cs.surfaceContainerLow,
             border = pillBorder(),
-            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = r, bottomEnd = r),
+            shape = RoundedCornerShape(topStart = INNER_CORNER, topEnd = INNER_CORNER, bottomStart = if (portrait) r else INNER_CORNER, bottomEnd = r),
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) { Column(Modifier.fillMaxSize(), content = content) }
     }
@@ -180,8 +184,8 @@ fun SpaceTitle(space: AppSpace, modifier: Modifier = Modifier) {
 
 /** Left side in the LRPT space: the picture as it comes down */
 @Composable
-fun LrptImagePanel(image: ImageBitmap?, l: LrptState, playing: Boolean, modifier: Modifier = Modifier) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = RoundedCornerShape(20.dp), border = pillBorder(), modifier = modifier) {
+fun LrptImagePanel(image: ImageBitmap?, l: LrptState, playing: Boolean, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(INNER_CORNER)) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shape = shape, border = pillBorder(), modifier = modifier) {
         if (image != null) {
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), reverseScrolling = true), contentAlignment = Alignment.TopCenter) {
                 Image(image, "Image Meteor", contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())

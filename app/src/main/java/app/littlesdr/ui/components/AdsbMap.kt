@@ -91,6 +91,7 @@ fun AdsbMap(
     playing: Boolean,
     onSelect: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(app.littlesdr.ui.INNER_CORNER),
 ) {
     val context = LocalContext.current
     val land = remember { WorldMap.path(context) }
@@ -112,7 +113,7 @@ fun AdsbMap(
     val ringStyle = TextStyle(fontSize = 10.sp, color = cs.onSurfaceVariant)
 
     val positioned = state.aircraft.filter { it.position != null }
-    Box(modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, pillOutline(), RoundedCornerShape(20.dp))) {
+    Box(modifier.clip(shape).border(1.dp, pillOutline(), shape)) {
         Canvas(
             Modifier
                 .fillMaxSize()

@@ -1,5 +1,6 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.INNER_CORNER
 import app.littlesdr.ui.theme.pillBorder
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.delay
@@ -125,7 +126,10 @@ fun DrmRadioScreen(
     BoxWithConstraints(modifier) {
         val portrait = maxHeight > maxWidth
         val display = @Composable { m: Modifier ->
-            DrmDisplay(d, slide, frequency, playing, playEnabled, cornerRadius, scheduled, here?.name, spectrum, portrait, onPlay, onStep, m)
+            // Upright on top, sideways on the left: the screen's radius in its two corners
+            val shape = if (portrait) RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius, bottomStart = INNER_CORNER, bottomEnd = INNER_CORNER)
+            else RoundedCornerShape(topStart = cornerRadius, bottomStart = cornerRadius, topEnd = INNER_CORNER, bottomEnd = INNER_CORNER)
+            DrmDisplay(d, slide, frequency, playing, playEnabled, shape, scheduled, here?.name, spectrum, portrait, onPlay, onStep, m)
         }
         // Receiver, signal and settings: the top bar of the tuning panel, beside the space switcher
         val bar = @Composable { m: Modifier ->
@@ -192,7 +196,7 @@ private fun DrmDisplay(
     frequency: Double,
     playing: Boolean,
     playEnabled: Boolean,
-    cornerRadius: Dp,
+    shape: androidx.compose.ui.graphics.Shape,
     scheduled: String?,
     scheduledName: String?,
     spectrum: @Composable (Modifier) -> Unit,
@@ -202,7 +206,7 @@ private fun DrmDisplay(
     modifier: Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
-    Surface(color = cs.surfaceContainerLow, shape = RoundedCornerShape(cornerRadius), border = pillBorder(), modifier = modifier) {
+    Surface(color = cs.surfaceContainerLow, shape = shape, border = pillBorder(), modifier = modifier) {
         SlideBackdrop(slide.takeIf { playing })
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The band around the frequency, spectrum and waterfall (a DRM block is a flat 10 kHz
@@ -311,7 +315,7 @@ private fun DrmTuning(
     var bands by rememberSaveable { mutableStateOf(false) }
     // Receiver, signal and settings on top, the space switcher beside them at the place of the
     // SDR one
-    SpaceCappedPanel(space, onSpace, cornerRadius, modifier, head = bar) {
+    SpaceCappedPanel(space, onSpace, cornerRadius, portrait, modifier, head = bar) {
         Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(if (portrait) 10.dp else 6.dp)) {
             BandSelector(frequency, onTune, onOpenGrid = { bands = true })
             // Fine tuning, 5 kHz steps (the broadcast raster)
