@@ -90,10 +90,13 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
         onDispose { vm.watchFt8(false) }
     }
 
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    // Upright (or a narrow window): controls on top, the decodes under them; sideways side by side
+    val narrow = conf.screenWidthDp < 600
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("FT8 / FT4") },
+                title = { Text(if (narrow) "FT8" else "FT8 / FT4", maxLines = 1) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Retour") } },
                 actions = {
                     SingleChoiceSegmentedButtonRow(Modifier.padding(end = 8.dp)) {
@@ -109,81 +112,59 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { padding ->
-        Row(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // ---- controls
-            Column(
-                Modifier.widthIn(max = 300.dp).weight(0.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(24.dp),
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Décodeur", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    when {
-                                        !ft8.enabled -> "Arrêté"
-                                        !state.playing -> "En attente : lance la réception"
-                                        else -> "Actif"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = ft8.enabled, onCheckedChange = { vm.ft8Set("enabled", it) })
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = ft8.ft8.processing, onClick = { vm.ft8Set("ft8", !ft8.ft8.processing) }, label = { Text("FT8") })
-                            FilterChip(selected = ft8.ft4.processing, onClick = { vm.ft8Set("ft4", !ft8.ft4.processing) }, label = { Text("FT4") })
-                            Spacer(Modifier.weight(1f))
-                            FilterChip(selected = cqOnly, onClick = { cqOnly = !cqOnly }, label = { Text("CQ seuls") })
-                        }
-                        if (ft8.enabled) {
-                            HorizontalDivider()
-                            DecoderStatus("FT8", ft8.ft8)
-                            DecoderStatus("FT4", ft8.ft4)
-                        }
-                    }
-                }
-
-                Text("Bande", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                // Highlight from the VFO (updated instantly on tap); the decoder's own report lags
-                // behind fast band changes and is only a fallback when the VFO is off-channel.
-                val vfo = state.vfoFrequency
-                val vfoBand = Ft8Bands.FT8.firstOrNull { (_, hz) -> vfo >= hz && vfo <= hz + 3_000 }?.second
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Ft8Bands.FT8.forEach { (band, hz) ->
-                        FilterChip(
-                            selected = if (vfoBand != null) vfoBand == hz else ft8.ft8.dial == hz,
-                            onClick = { vm.tuneDigital(hz) },
-                            label = { Text(band) },
-                        )
-                    }
-                }
-                Text(
-                    "Le décodeur écoute la fréquence FT8/FT4 standard comprise dans la bande affichée. " +
-                        "En HF, un RTL-SDR a besoin de l'échantillonnage direct ou d'un convertisseur (Réglages › Entrée). " +
-                        "L'heure du téléphone doit être exacte à la seconde près.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // ---- decodes
-            val shown = remember(ft8.results, cqOnly) { if (cqOnly) ft8.results.filter { it.isCq } else ft8.results }
+        val decoder = @Composable {
             Card(
-                Modifier.weight(0.62f).fillMaxHeight(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = RoundedCornerShape(24.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Décodeur", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                when {
+                                    !ft8.enabled -> "Arrêté"
+                                    !state.playing -> "En attente : lance la réception"
+                                    else -> "Actif"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = ft8.enabled, onCheckedChange = { vm.ft8Set("enabled", it) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = ft8.ft8.processing, onClick = { vm.ft8Set("ft8", !ft8.ft8.processing) }, label = { Text("FT8") })
+                        FilterChip(selected = ft8.ft4.processing, onClick = { vm.ft8Set("ft4", !ft8.ft4.processing) }, label = { Text("FT4") })
+                        Spacer(Modifier.weight(1f))
+                        FilterChip(selected = cqOnly, onClick = { cqOnly = !cqOnly }, label = { Text("CQ seuls") })
+                    }
+                    if (ft8.enabled) {
+                        HorizontalDivider()
+                        DecoderStatus("FT8", ft8.ft8)
+                        DecoderStatus("FT4", ft8.ft4)
+                    }
+                }
+            }
+        }
+        // Highlight from the VFO (updated instantly on tap); the decoder's own report lags
+        // behind fast band changes and is only a fallback when the VFO is off-channel.
+        val vfo = state.vfoFrequency
+        val vfoBand = Ft8Bands.FT8.firstOrNull { (_, hz) -> vfo >= hz && vfo <= hz + 3_000 }?.second
+        val bandChip = @Composable { band: String, hz: Long ->
+            FilterChip(
+                selected = if (vfoBand != null) vfoBand == hz else ft8.ft8.dial == hz,
+                onClick = { vm.tuneDigital(hz) },
+                label = { Text(band) },
+            )
+        }
+        val help = "Le décodeur écoute la fréquence FT8/FT4 standard comprise dans la bande affichée. " +
+            "En HF, un RTL-SDR a besoin de l'échantillonnage direct ou d'un convertisseur (Réglages › Entrée). " +
+            "L'heure du téléphone doit être exacte à la seconde près."
+        val shown = remember(ft8.results, cqOnly) { if (cqOnly) ft8.results.filter { it.isCq } else ft8.results }
+        val results = @Composable { m: Modifier ->
+            Card(
+                m,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 shape = RoundedCornerShape(24.dp),
             ) {
@@ -217,11 +198,16 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
                         }
                     }
                 } else if (shown.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             if (ft8.enabled) "Aucun décodage pour l'instant" else "Active le décodeur pour commencer",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Upright the help has no room elsewhere: here while nothing is decoded
+                        if (narrow) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 } else {
                     val slots = remember(shown) { shown.groupBy { it.slotStart } }
@@ -232,6 +218,41 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+        val frame = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+        if (narrow) {
+            Column(frame.padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                decoder()
+                // The bands on one line that scrolls
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Ft8Bands.FT8.forEach { (band, hz) -> bandChip(band, hz) }
+                }
+                results(Modifier.fillMaxWidth().weight(1f))
+            }
+        } else {
+            Row(frame.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // ---- controls
+                Column(
+                    Modifier.widthIn(max = 300.dp).weight(0.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    decoder()
+                    Text("Bande", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Ft8Bands.FT8.forEach { (band, hz) -> bandChip(band, hz) }
+                    }
+                    Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                }
+                // ---- decodes
+                results(Modifier.weight(0.62f).fillMaxHeight())
             }
         }
     }
