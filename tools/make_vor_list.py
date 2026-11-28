@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/vor.json from OurAirports' navaids (public domain,
+"""Builds apps/android/app/src/main/assets/vor.json from OurAirports' navaids (public domain,
 https://ourairports.com/data/): every VOR, VOR-DME and VORTAC as
 [ident, name, frequency kHz, latitude, longitude, country, declination deg (east +)].
 The declination is the beacon's own alignment ("slaved variation") when known: its radials
@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://davidmegginson.github.io/ourairports-data/navaids.csv"
-dst = Path(__file__).resolve().parent.parent / "app/src/main/assets/vor.json"
+dst = Path(__file__).resolve().parent.parent / "apps/android/app/src/main/assets/vor.json"
 
 if len(sys.argv) > 1:
     text = Path(sys.argv[1]).read_text(encoding="utf-8")

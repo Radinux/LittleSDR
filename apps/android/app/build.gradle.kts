@@ -104,8 +104,9 @@ abstract class RustJniLibsTask : DefaultTask() {
 }
 
 val rustJniLibs = tasks.register<RustJniLibsTask>("rustJniLibs") {
-    engineDir.set(rootProject.layout.projectDirectory.dir("engine"))
-    kitLibs.set(rootProject.layout.projectDirectory.dir("kit/jniLibs"))
+    // The repository's root, two levels up: engine/ and kit/ are shared with the other apps
+    engineDir.set(rootProject.layout.projectDirectory.dir("../../engine"))
+    kitLibs.set(rootProject.layout.projectDirectory.dir("../../kit/jniLibs"))
     ndkDir.set(androidComponents.sdkComponents.sdkDirectory.map { it.dir("ndk/${android.ndkVersion}").asFile.path })
 }
 
@@ -127,7 +128,7 @@ abstract class CtyAssetsTask : DefaultTask() {
 }
 
 val ctyAssets = tasks.register<CtyAssetsTask>("ctyAssets") {
-    source.set(rootProject.layout.projectDirectory.dir("third_party/sdrpp-brown/root/res/cty"))
+    source.set(rootProject.layout.projectDirectory.dir("../../third_party/sdrpp-brown/root/res/cty"))
 }
 
 androidComponents {

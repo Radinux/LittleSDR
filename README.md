@@ -139,10 +139,11 @@ cd LittleSDR
 kit/build-kit.sh                        # une fois : pilotes RTL-SDR et Airspy (librtlsdr, libusb, libairspy, libairspyhf)
 engine/scripts/build-android-aac.sh     # une fois : décodeurs AAC (FAAD2 pour le DAB+, libxaac pour le DRM)
 engine/scripts/build-android-codec2.sh  # une fois : Codec2 (voix M17)
+cd apps/android
 ./gradlew assembleRelease               # app/build/outputs/apk/release/app-release.apk
 ```
 
-Gradle compile le moteur Rust avec `cargo ndk`. Sans les décodeurs AAC, l'app se construit quand même mais le son DAB+ / DRM reste muet. Sans clé de publication (voir `app/build.gradle.kts`), l'APK est signé avec la clé de débogage.
+Gradle compile le moteur Rust avec `cargo ndk`. Sans les décodeurs AAC, l'app se construit quand même mais le son DAB+ / DRM reste muet. Sans clé de publication (voir `apps/android/app/build.gradle.kts`), l'APK est signé avec la clé de débogage.
 
 Le moteur se compile et se teste aussi sur Linux, avec un outil en ligne de commande :
 
@@ -157,7 +158,7 @@ cargo run --release -- --help
 Le même moteur sur le bureau, avec une interface egui : spectre et cascade (clic pour accorder), modes, réglages du récepteur, stations DAB+, RDS, DRM. Son par PipeWire / ALSA.
 
 ```sh
-cd desktop
+cd apps/desktop
 cargo run --release                                   # source et fréquence gardées d'une fois sur l'autre
 cargo run --release -- --file capture.wav --mode 8    # un enregistrement IQ, en DAB+
 ```
@@ -167,14 +168,24 @@ Options : `--file <iq.wav>`, `--mode <0-10>` (NFM, WFM, AM, DSB, USB, CW, LSB, R
 ## 🧩 Architecture
 
 ```
-Kotlin / Compose Material 3              app/src/main/java/app/littlesdr
+LittleSDR/
+ ├─ engine/          le moteur (Rust) : sources, DSP, décodeurs ; aussi en ligne de commande
+ ├─ apps/
+ │   ├─ android/     l'app Android (Kotlin, Compose) : un projet Android Studio complet
+ │   └─ desktop/     l'app de bureau (egui) : Linux, Windows plus tard
+ ├─ server/          à venir : le moteur en récepteur partagé (voir server/README.md)
+ ├─ kit/             pilotes de récepteurs compilés pour Android (kit/build-kit.sh)
+ ├─ tools/           générateurs des données embarquées (grille DRM, VOR, carte)
+ └─ docs/            images du README
+
+Kotlin / Compose Material 3              apps/android/app/src/main/java/app/littlesdr
  ├─ ui/        écrans (SDR, autoradio DAB+, DRM, LRPT, ADS-B), réglages, cartes FT8 et ADS-B
  ├─ engine/    façade vers le moteur (JNI), modèles
  ├─ data/      mémoires, préférences, EiBi, logos, position
  ├─ usb/       détection, permission, descripteur USB → pilote
  └─ service/   service au premier plan (écoute en arrière-plan)
 
-Rust                                     engine/   (desktop/ : prototype Linux, egui)
+Rust                                     engine/   (apps/desktop/ : l'app de bureau, egui)
  ├─ src/service/   couche pour l'app : sources, fil DSP, spectre, état, réglages
  ├─ src/android/   JNI, son AAudio, rendu Vulkan (ash), shaders GLSL
  ├─ src/source/    RTL-SDR, rtl_tcp, SpyServer, KiwiSDR, fichiers WAV

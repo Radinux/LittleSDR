@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/drm_schedule.json from the DRM Consortium's shortwave schedule
+"""Builds apps/android/app/src/main/assets/drm_schedule.json from the DRM Consortium's shortwave schedule
 (https://www.drm.org/drm-in-the-world/broadcast-schedule/): the page carries its data as JSON
 (<script id="drm-sw-data">). Only what the app shows is kept, in the page's own record format,
 so the app reads the bundled file and a fresh download with the same code.
@@ -11,7 +11,7 @@ import urllib.request
 from pathlib import Path
 
 URL = "https://www.drm.org/drm-in-the-world/broadcast-schedule/"
-dst = Path(__file__).resolve().parent.parent / "app/src/main/assets/drm_schedule.json"
+dst = Path(__file__).resolve().parent.parent / "apps/android/app/src/main/assets/drm_schedule.json"
 
 if len(sys.argv) > 1:
     page = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")

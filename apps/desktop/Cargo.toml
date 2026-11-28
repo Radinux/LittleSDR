@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 description = "LittleSDR on the Linux desktop: the Rust engine with an egui interface (prototype)"
 
 [dependencies]
-littlesdr-engine = { path = "../engine" }
+littlesdr-engine = { path = "../../engine" }
 eframe = "0.31"
 cpal = "0.15"
 serde_json = "1"

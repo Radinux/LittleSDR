@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/world.bin from SDR++Brown's res/cty/map.json (Natural Earth 1:110m
+"""Builds apps/android/app/src/main/assets/world.bin from SDR++Brown's res/cty/map.json (Natural Earth 1:110m
 admin-0 countries, public domain). Format, little-endian:
   int32 ringCount, then per ring: int32 pointCount, pointCount x (float32 lon, float32 lat)
 Only outer rings are kept (holes are irrelevant at this scale)."""
@@ -10,7 +10,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 src = root / "third_party/sdrpp-brown/root/res/cty/map.json"
-dst = root / "app/src/main/assets/world.bin"
+dst = root / "apps/android/app/src/main/assets/world.bin"
 
 features = json.loads(src.read_text())["features"]
 rings = []
