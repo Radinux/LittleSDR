@@ -30,7 +30,7 @@ Un bouton, toujours en haut à droite, change d'interface et de récepteur.
 
 ### 📈 SDR : l'écran complet
 
-- Démodulation NFM, WFM (stéréo, RDS), AM, DSB, USB, LSB, CW, IQ brut ; NB, réduction de bruit (NR) et notch automatique
+- Démodulation NFM, WFM (stéréo, RDS), AM, DSB, USB, LSB, CW, IQ brut ; **M17** (voix numérique radioamateur : indicatifs, voix Codec2) ; NB, réduction de bruit (NR) et notch automatique
 - Spectre et waterfall en **Vulkan**, lissés quand on dézoome, **15 palettes** ; zoom au doigt, joystick d'accord
 - Plan de bandes coloré selon la région UIT, préréglages (FM, LW, MW, HF, CB, VHF, UHF, PMR446), mémoires
 - Horaires ondes courtes **EiBi**, RDS en FM
@@ -138,6 +138,7 @@ git clone https://github.com/Radinux/LittleSDR.git
 cd LittleSDR
 kit/build-kit.sh                        # une fois : pilotes RTL-SDR et Airspy (librtlsdr, libusb, libairspy, libairspyhf)
 engine/scripts/build-android-aac.sh     # une fois : décodeurs AAC (FAAD2 pour le DAB+, libxaac pour le DRM)
+engine/scripts/build-android-codec2.sh  # une fois : Codec2 (voix M17)
 ./gradlew assembleRelease               # app/build/outputs/apk/release/app-release.apk
 ```
 
@@ -178,13 +179,14 @@ Rust                                     engine/   (desktop/ : prototype Linux, 
  ├─ src/android/   JNI, son AAudio, rendu Vulkan (ash), shaders GLSL
  ├─ src/source/    RTL-SDR, rtl_tcp, SpyServer, KiwiSDR, fichiers WAV
  ├─ src/dab/, drm/, lrpt/, ft8/, cw.rs, sstv.rs, rds.rs, recorder.rs …
- └─ scripts/build-android-aac.sh
+ └─ scripts/build-android-aac.sh, build-android-codec2.sh
 ```
 
 ## 🙏 Crédits
 
 - [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) et [SDR++Brown](https://github.com/sannysanoff/SDRPlusPlusBrown) : premier moteur de l'app, base de données CTY des indicatifs
 - [Dream](https://sourceforge.net/projects/drm/) et [gr-drm](https://github.com/kit-cel/gr-drm) : références pour le décodeur DRM
+- [Codec2](https://github.com/drowe67/codec2) (voix M17) ; [libm17](https://github.com/M17-Project/libm17) et la spécification M17 : référence du décodeur M17
 - [FAAD2](https://github.com/knik0/faad2) (AAC, HE-AAC) et [libxaac](https://github.com/ittiam-systems/libxaac) (xHE-AAC)
 - [librtlsdr](https://github.com/osmocom/rtl-sdr), [libhackrf](https://github.com/greatscottgadgets/hackrf) (fork Android de SDR++), [libairspy](https://github.com/airspy/airspyone_host), [libairspyhf](https://github.com/airspy/airspyhf) et [libusb](https://libusb.info/)
 - API SDRplay 3 : propriétaire, non fournie ; chargée seulement si elle est installée
@@ -199,4 +201,4 @@ Rust                                     engine/   (desktop/ : prototype Linux, 
 
 ## 📄 Licence
 
-LittleSDR (app et moteur) est distribué sous **GPL-3.0-or-later**. Les bibliothèques liées gardent leur licence : FAAD2 (GPL-2.0-or-later), libxaac (Apache-2.0), librtlsdr (GPL-2.0-or-later), libhackrf (BSD-3-Clause), libusb (LGPL-2.1), libairspy (BSD), libairspyhf (BSD-3-Clause, ou GPL-2.0 au choix). L'API SDRplay, propriétaire, n'est ni liée ni distribuée : LittleSDR la charge à l'exécution si l'utilisateur l'a installée.
+LittleSDR (app et moteur) est distribué sous **GPL-3.0-or-later**. Les bibliothèques liées gardent leur licence : FAAD2 (GPL-2.0-or-later), libxaac (Apache-2.0), librtlsdr (GPL-2.0-or-later), libhackrf (BSD-3-Clause), Codec2 (LGPL-2.1), libusb (LGPL-2.1), libairspy (BSD), libairspyhf (BSD-3-Clause, ou GPL-2.0 au choix). L'API SDRplay, propriétaire, n'est ni liée ni distribuée : LittleSDR la charge à l'exécution si l'utilisateur l'a installée.
