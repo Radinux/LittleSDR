@@ -886,6 +886,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun setView(bandwidth: Double, offset: Double) {
         val sr = state.value.sampleRate
         if (sr <= 0) return
+        // Zoomed out past the whole span: a server that sends its own spectrum (KiwiSDR) is
+        // asked for a wider one; the others ignore it
+        if (bandwidth > sr * 1.2) Engine.setView(bandwidth, offset)
         val bw = bandwidth.coerceIn(minOf(2_000.0, sr), sr)
         val maxOff = (sr - bw) / 2
         var off = offset.coerceIn(-maxOff, maxOff)
@@ -907,7 +910,13 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Whole band": the full span, or in DRM / LRPT the band that matters */
-    fun resetZoom() = defaultView()
+    fun resetZoom() {
+        val v = _view.value
+        val sr = state.value.sampleRate
+        // Already showing everything: ask a server spectrum (KiwiSDR) for its whole band
+        if (sr > 0 && v.bandwidth >= sr * 0.999 && kotlin.math.abs(v.offset) < 1.0) Engine.setView(sr * 64, 0.0)
+        defaultView()
+    }
 
     /**
      * The band worth showing: in DRM the broadcast band of the frequency, in LRPT the weather

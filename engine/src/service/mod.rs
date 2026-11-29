@@ -61,6 +61,18 @@ struct Shared {
     /// Rate and centre of the latest block (f64 bits)
     rate: AtomicU64,
     center: AtomicU64,
+    /// The server's own spectrum when it sends one (KiwiSDR): what the display covers (centre,
+    /// span) and when its last line came. The display follows it instead of the received IQ.
+    wide: Mutex<Option<(f64, f64, Instant)>>,
+    /// That server spectrum's controls, while the source has one
+    wide_ctl: Mutex<Option<Arc<crate::source::kiwisdr::KiwiWaterfall>>>,
+}
+
+impl Shared {
+    /// The server spectrum's frame (centre, span), while its lines keep coming
+    fn wide_frame(&self) -> Option<(f64, f64)> {
+        self.wide.lock().unwrap().filter(|w| w.2.elapsed() < Duration::from_secs(3)).map(|w| (w.0, w.1))
+    }
 }
 
 struct Display {
@@ -165,6 +177,8 @@ impl Service {
                 squelch: Mutex::new(sq),
                 rate: AtomicU64::new(0),
                 center: AtomicU64::new(freq.to_bits()),
+                wide: Mutex::new(None),
+                wide_ctl: Mutex::new(None),
             });
             let audio = RingSink::new(48_000.0, 160.0).shared;
             let svc = Service {
@@ -336,6 +350,13 @@ impl Service {
         };
         let (tx, rx) = sync_channel::<IqBlock>(64);
         let src = source::spawn(src, cfg, tx);
+        // The server's waterfall: first around the frequency, a broadcast band wide (~1 MHz)
+        let wf = handles.kiwi_wf.clone();
+        if let Some(w) = &wf {
+            w.set_view(i.freq, 1e6);
+        }
+        *self.shared.wide.lock().unwrap() = None;
+        *self.shared.wide_ctl.lock().unwrap() = wf.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let sh = self.shared.clone();
         let st = stop.clone();
@@ -358,7 +379,31 @@ impl Service {
                     {
                         let mut d = sh.display.lock().unwrap();
                         rows.clear();
-                        d.fft.feed(&block.samples, block.rate, &mut rows);
+                        // The server's own lines (KiwiSDR waterfall), brought to the display's
+                        // bins; the frame they cover becomes the display's
+                        let wide = wf.as_ref().map(|w| w.take_rows()).unwrap_or_default();
+                        for r in &wide {
+                            let size = d.fft.size;
+                            let n = r.dbm.len();
+                            if n < 2 {
+                                continue;
+                            }
+                            let row: Vec<f32> = (0..size)
+                                .map(|k| {
+                                    let x = (k as f64 + 0.5) / size as f64 * n as f64 - 0.5;
+                                    let i = (x.floor().max(0.0) as usize).min(n - 2);
+                                    let f = (x - i as f64).clamp(0.0, 1.0) as f32;
+                                    r.dbm[i] * (1.0 - f) + r.dbm[i + 1] * f
+                                })
+                                .collect();
+                            rows.push(row);
+                            let span = r.bin_hz * n as f64;
+                            *sh.wide.lock().unwrap() = Some((r.start + span / 2.0, span, Instant::now()));
+                        }
+                        // Else (or once they stop) the spectrum of what is received
+                        if sh.wide_frame().is_none() {
+                            d.fft.feed(&block.samples, block.rate, &mut rows);
+                        }
                         let (sm, fall, size) = (d.smoothing, d.peak_decay / d.fft.rate, d.fft.size);
                         drop(d);
                         let mut h = sh.hist.lock().unwrap();
@@ -394,7 +439,12 @@ impl Service {
                         (lo, hi, e.frequency() - center)
                     };
                     let (sq_on, sq_lvl) = *sh.squelch.lock().unwrap();
-                    if sq_on && sh.hist.lock().unwrap().level(rate, off + lo, off + hi) < sq_lvl {
+                    // The level in the display's frame (the server's when it sends its spectrum)
+                    let (span, off) = match sh.wide_frame() {
+                        Some((c, s)) => (s, off + center - c),
+                        None => (rate, off),
+                    };
+                    if sq_on && sh.hist.lock().unwrap().level(span, off + lo, off + hi) < sq_lvl {
                         out.iter_mut().for_each(|f| *f = Frame::default());
                     }
                     sink.write(&out);
@@ -418,6 +468,9 @@ impl Service {
         let _ = r.src.thread.join();
         let _ = r.worker.join();
         self.audio.clear();
+        // The server's waterfall ends with its source (its connection closes with the handle)
+        *self.shared.wide_ctl.lock().unwrap() = None;
+        *self.shared.wide.lock().unwrap() = None;
         true
     }
 
@@ -441,6 +494,12 @@ impl Service {
         }
         if (freq - i.freq).abs() > 1.0 {
             self.clear_digital();
+        }
+        // The server's spectrum follows a frequency that leaves it
+        if let (Some((c, span)), Some(w)) = (self.shared.wide_frame(), self.shared.wide_ctl.lock().unwrap().clone()) {
+            if (freq - c).abs() > span * 0.48 {
+                w.set_view(freq, span);
+            }
         }
         i.freq = freq;
         let mut e = self.shared.engine.lock().unwrap();
@@ -470,6 +529,13 @@ impl Service {
 
     pub fn set_view(&self, bw: f64, offset: f64) {
         self.inner.lock().unwrap().view = (bw, offset);
+        // With the server's spectrum, the view picks what it sends: zoomed well in, a finer
+        // zoom on that part; asked wider than what is shown, a wider one
+        if let (Some((c, span)), Some(w)) = (self.shared.wide_frame(), self.shared.wide_ctl.lock().unwrap().clone()) {
+            if bw > 0.0 && (bw < span * 0.45 || bw > span * 1.2) {
+                w.set_view(c + offset, bw);
+            }
+        }
     }
 
     /// What the UI polls: [vfo, centre, span, vfo offset, channel width, level dB, mode,
@@ -479,6 +545,12 @@ impl Service {
         let rate = f64::from_bits(self.shared.rate.load(Ordering::Relaxed));
         let span = if rate > 0.0 { rate } else { i.settings.rate(&i.kind) };
         let center = if i.running.is_some() && rate > 0.0 { f64::from_bits(self.shared.center.load(Ordering::Relaxed)) } else { i.center };
+        // The display's frame: the server's spectrum when it sends one (KiwiSDR, whole HF band
+        // or a zoom on it), else the received band
+        let (center, span) = match self.shared.wide_frame() {
+            Some((c, s)) if i.running.is_some() => (c, s),
+            _ => (center, span),
+        };
         let (lo, hi, bw) = {
             let e = self.shared.engine.lock().unwrap();
             let (lo, hi) = e.channel();
@@ -679,6 +751,9 @@ impl Service {
 
     /// Span of the display (Hz): the stream's rate, else the configured one
     pub fn sample_rate(&self) -> f64 {
+        if let Some((_, span)) = self.shared.wide_frame() {
+            return span;
+        }
         let r = f64::from_bits(self.shared.rate.load(Ordering::Relaxed));
         if r > 0.0 {
             return r;

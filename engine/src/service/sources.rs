@@ -583,6 +583,8 @@ pub fn open(kind: &str, s: &SourceSettings, usb_fd: Option<i32>) -> Result<(Box<
             }
             let k = source::kiwisdr::KiwiSdr::new(&s.kiwi_site);
             h.kiwi = Some(k.status.clone());
+            // Its waterfall too, in the same session (some servers refuse a lone one)
+            h.kiwi_wf = Some(std::sync::Arc::new(source::kiwisdr::KiwiWaterfall::start_after(&s.kiwi_site, k.session, Some(k.status.clone()))));
             Box::new(k)
         }
         "Fichier IQ" => {
@@ -607,6 +609,8 @@ pub struct Handles {
     pub file: Option<(std::sync::Arc<source::wavfile::WavState>, source::wavfile::WavInfo)>,
     pub soapy: Option<std::sync::Arc<std::sync::Mutex<source::soapy::SoapyStatus>>>,
     pub sdrpp: Option<std::sync::Arc<std::sync::Mutex<source::sdrpp::SdrppStatus>>>,
+    /// KiwiSDR: the server's own waterfall (whole HF band or a zoom), for the display
+    pub kiwi_wf: Option<std::sync::Arc<source::kiwisdr::KiwiWaterfall>>,
 }
 
 impl Handles {
@@ -622,6 +626,12 @@ impl Handles {
         }
         if let Some(k) = &self.kiwi {
             i.status = k.lock().unwrap().message.clone();
+            if let Some(w) = &self.kiwi_wf {
+                let e = w.status.lock().unwrap();
+                if !e.is_empty() {
+                    i.status = format!("{} · spectre local 12 kHz : {e}", i.status);
+                }
+            }
         }
         if let Some(sp) = &self.soapy {
             let st = sp.lock().unwrap();

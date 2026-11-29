@@ -120,11 +120,19 @@ pub struct KiwiSdr {
     pub site: String,
     pub password: String,
     pub status: Arc<Mutex<KiwiStatus>>,
+    /// Session number in the URLs ("/kiwi/<n>/SND"): the waterfall shares it, so the server
+    /// pairs it with this sound connection (some refuse a lone waterfall)
+    pub session: u128,
+}
+
+/// A new session number (milliseconds since 1970, as the KiwiSDR web page uses)
+pub fn new_session() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
 impl KiwiSdr {
     pub fn new(site: &str) -> KiwiSdr {
-        KiwiSdr { site: site.trim().trim_start_matches("http://").trim_end_matches('/').to_string(), password: String::new(), status: Arc::default() }
+        KiwiSdr { site: site.trim().trim_start_matches("http://").trim_end_matches('/').to_string(), password: String::new(), status: Arc::default(), session: new_session() }
     }
 }
 
@@ -150,7 +158,7 @@ impl Source for KiwiSdr {
         let st = self.status.clone();
         let set_msg = |m: &str| st.lock().unwrap().message = m.to_string();
         set_msg("connexion…");
-        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let ms = self.session;
         let mut ws = WebSocket::connect(&host, port, &format!("/kiwi/{ms}/SND"), Duration::from_secs(8))?;
         let center = cfg.center as f64;
         for c in [
@@ -251,9 +259,18 @@ impl KiwiSdr {
                         }
                         None => {}
                     }
-                    if msg_value(&text, "badp").is_some_and(|v| v == "1") {
-                        set_msg("mot de passe requis");
-                        return Err("Ce KiwiSDR demande un mot de passe".into());
+                    match msg_value(&text, "badp") {
+                        Some("1") => {
+                            set_msg("mot de passe requis");
+                            return Err("Ce KiwiSDR demande un mot de passe (ses voies libres sont prises)".into());
+                        }
+                        // BADP_NO_MULTIPLE_CONNS: one connection per address, one is already open
+                        // from here (another device on the same box, a browser tab...)
+                        Some("5") => {
+                            set_msg("une seule connexion par adresse");
+                            return Err("Ce KiwiSDR n'accepte qu'une connexion par adresse IP, et une autre est déjà ouverte depuis chez toi (autre appareil, onglet du navigateur…)".into());
+                        }
+                        _ => {}
                     }
                     if msg_value(&text, "down").is_some() {
                         set_msg("serveur arrêté");
@@ -307,6 +324,7 @@ pub struct KiwiWaterfall {
 }
 
 pub const KIWI_SPAN: f64 = 30e6;
+const ONE_CONNECTION: &str = "pas de waterfall du serveur";
 const WF_BINS: f64 = 1024.0;
 const ZOOM_MAX: u32 = 14;
 
@@ -322,14 +340,52 @@ pub fn zoom_for(span: f64) -> u32 {
 impl KiwiWaterfall {
     /// Starts the waterfall connection (a second WebSocket, next to the sound)
     pub fn start(site: &str) -> KiwiWaterfall {
+        Self::start_session(site, new_session())
+    }
+
+    /// The waterfall of a listening session (same session number as its sound connection)
+    pub fn start_session(site: &str, session: u128) -> KiwiWaterfall {
+        Self::start_after(site, session, None)
+    }
+
+    /// The waterfall of a listening session, opened once its sound comes (`sound`: its
+    /// status): some servers take only one connection per address and would refuse the sound
+    /// if the waterfall came first
+    pub fn start_after(site: &str, session: u128, sound: Option<Arc<Mutex<KiwiStatus>>>) -> KiwiWaterfall {
         let site = site.trim().trim_start_matches("http://").trim_end_matches('/').to_string();
         let w = KiwiWaterfall { rows: Arc::default(), view: Arc::new(Mutex::new(Some((15e6, 30e6)))), stop: Arc::default(), status: Arc::default() };
         let (rows, view, stop, status) = (w.rows.clone(), w.view.clone(), w.stop.clone(), w.status.clone());
         std::thread::Builder::new()
             .name("kiwi waterfall".into())
             .spawn(move || {
-                if let Err(e) = wf_loop(&site, &rows, &view, &stop) {
-                    *status.lock().unwrap() = e;
+                if let Some(snd) = &sound {
+                    while snd.lock().unwrap().message != "réception" {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
+                // Refused or cut: again in 30 s (a waterfall channel may free up), the view kept
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let last = *view.lock().unwrap();
+                    if let Err(e) = wf_loop(&site, session, &rows, &view, &stop, &status) {
+                        let single = e.starts_with(ONE_CONNECTION);
+                        *status.lock().unwrap() = e;
+                        // One connection per address: the sound has it, never fight for it
+                        if single {
+                            return;
+                        }
+                    }
+                    if view.lock().unwrap().is_none() {
+                        *view.lock().unwrap() = last;
+                    }
+                    for _ in 0..300 {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
                 }
             })
             .expect("spawn waterfall thread");
@@ -355,23 +411,30 @@ impl Drop for KiwiWaterfall {
 
 fn wf_loop(
     site: &str,
+    ms: u128,
     rows: &Mutex<std::collections::VecDeque<WfRow>>,
     view: &Mutex<Option<(f64, f64)>>,
     stop: &std::sync::atomic::AtomicBool,
+    status: &Mutex<String>,
 ) -> Result<(), String> {
     let (host, port) = match site.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse().map_err(|_| format!("bad port in {site}"))?),
         None => (site.to_string(), 8073u16),
     };
-    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let mut ws = WebSocket::connect(&host, port, &format!("/kiwi/{ms}/W/F"), Duration::from_secs(8))?;
     for c in ["SET auth t=kiwi p=#", "SERVER DE CLIENT LittleSDR W/F", "SET send_dB=1", "SET maxdb=0 mindb=-100", "SET wf_speed=4", "SET wf_comp=0"] {
         ws.send_text(c)?;
     }
     let mut cal = -13.0f32;
+    let mut last_msg = String::new();
+    let mut last_view: Option<(f64, f64)> = None;
     let mut last_keepalive = Instant::now();
     while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Some((center, span)) = view.lock().unwrap().take() {
+        let want = *view.lock().unwrap();
+        if let Some((center, span)) = want {
+            // Asked once; kept in `view` (as None) for a reconnection to ask again
+            *view.lock().unwrap() = None;
+            last_view = Some((center, span));
             let z = zoom_for(span);
             let width = KIWI_SPAN / 2f64.powi(z as i32);
             let cf = center.clamp(width / 2.0, KIWI_SPAN - width / 2.0);
@@ -381,7 +444,26 @@ fn wf_loop(
             ws.send_text("SET keepalive")?;
             last_keepalive = Instant::now();
         }
-        let Message::Binary(b) = ws.recv()? else { continue };
+        let b = match ws.recv() {
+            Ok(Message::Binary(b)) => b,
+            Ok(_) => continue,
+            // The server's last word says why (busy, waterfall not allowed...)
+            Err(e) => {
+                // Ask for the same view after a reconnection
+                if view.lock().unwrap().is_none() {
+                    *view.lock().unwrap() = last_view;
+                }
+                return Err(if last_msg.contains("badp=5") {
+                    format!("{ONE_CONNECTION} : ce serveur ne prend qu'une connexion par adresse, gardée pour le son")
+                } else if last_msg.contains("badp=1") {
+                    "le serveur ne donne pas son waterfall pour l'instant (voies occupées ou protégées)".into()
+                } else if last_msg.is_empty() {
+                    e
+                } else {
+                    format!("{e} — {last_msg}")
+                });
+            }
+        };
         if b.len() < 3 {
             continue;
         }
@@ -391,6 +473,7 @@ fn wf_loop(
                 if let Some(c) = msg_value(&text, "wf_cal").and_then(|v| v.parse().ok()) {
                     cal = c;
                 }
+                last_msg = text.chars().take(120).collect();
             }
             b"W/F" if b.len() > 16 => {
                 // "W/F", 1 byte, start bin at the deepest zoom (u32), zoom + flags (u32), sequence
@@ -400,6 +483,9 @@ fn wf_loop(
                 let span = KIWI_SPAN / 2f64.powi(zoom as i32);
                 let start = x_bin * KIWI_SPAN / (WF_BINS * 2f64.powi(ZOOM_MAX as i32));
                 let dbm = data.iter().map(|&v| v as f32 - 255.0 + cal).collect();
+                if !status.lock().unwrap().is_empty() {
+                    status.lock().unwrap().clear();
+                }
                 let mut r = rows.lock().unwrap();
                 r.push_back(WfRow { start, bin_hz: span / data.len() as f64, dbm });
                 while r.len() > 100 {
