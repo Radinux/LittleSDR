@@ -1066,17 +1066,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         if (state.value.serverSpectrum && bandwidth > sr * 1.01) Engine.setView(bandwidth, offset)
         val bw = bandwidth.coerceIn(minOf(2_000.0, sr), sr)
         val maxOff = (sr - bw) / 2
-        var off = offset.coerceIn(-maxOff, maxOff)
-        // Keep the VFO on screen whatever the zoom/pan: shift the view just enough (5 % margin)
-        val vfo = state.value.vfoOffset
-        if (vfo >= -sr / 2 && vfo <= sr / 2) {
-            val margin = bw * 0.05
-            val lo = off - bw / 2 + margin
-            val hi = off + bw / 2 - margin
-            if (vfo < lo) off -= lo - vfo
-            if (vfo > hi) off += vfo - hi
-            off = off.coerceIn(-maxOff, maxOff)
-        }
+        // Zoom and pan go anywhere in the band, the tuned frequency in view or not: the view
+        // only comes back to it when it moves (followVfo)
+        val off = offset.coerceIn(-maxOff, maxOff)
         val v = ViewState(bw, off)
         if (v != _view.value) {
             _view.value = v
@@ -1123,6 +1115,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var lastVfoHz = Double.NaN
+    /** When the tuned frequency last moved: a band that moves soon after is the receiver
+     *  following it (a page turned), later it is the user's zoom or a server's step */
+    private var lastVfoMoveAt = 0L
 
     private fun followVfo() {
         val v = _view.value
@@ -1131,6 +1126,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         // receiver's band turns a page
         val moved = if (lastVfoHz.isNaN()) 0.0 else s.vfoFrequency - lastVfoHz
         lastVfoHz = s.vfoFrequency
+        if (moved != 0.0) lastVfoMoveAt = System.currentTimeMillis()
         if (v.bandwidth <= 0) return
         val margin = v.bandwidth * 0.05
         val lo = v.offset - v.bandwidth / 2 + margin
@@ -1142,7 +1138,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             // Stepping up / down past the edge: the next page, the VFO at its near side
             moved > 0 -> setView(v.bandwidth, s.vfoOffset + v.bandwidth / 2 - margin)
             moved < 0 -> setView(v.bandwidth, s.vfoOffset - v.bandwidth / 2 + margin)
-            // The view or the band moved under a still VFO: just bring it back in
+            // The band moved under a still VFO: right after tuning, the receiver turning a page
+            // (bring it back in); otherwise the user looks elsewhere: leave the view alone
+            System.currentTimeMillis() - lastVfoMoveAt > 1500 -> Unit
             s.vfoOffset < lo -> setView(v.bandwidth, s.vfoOffset + v.bandwidth / 2 - margin)
             else -> setView(v.bandwidth, s.vfoOffset - v.bandwidth / 2 + margin)
         }
