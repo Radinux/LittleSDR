@@ -174,6 +174,14 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
     val dabScan by vm.dabScan.collectAsStateWithLifecycle()
     val kiwiRefused by vm.kiwiRefused.collectAsStateWithLifecycle()
     val remotePosition by vm.remotePosition.collectAsStateWithLifecycle()
+    // A tuner (TEF6686) sends its sound into the audio input: the app needs to record it
+    val micPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(selectedSource) {
+        if (selectedSource == "TEF6686" &&
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
     val dabAf by vm.dabAf.collectAsStateWithLifecycle()
     val dabCatalog by vm.catalog.collectAsStateWithLifecycle()
     val afSearching by vm.afSearching.collectAsStateWithLifecycle()

@@ -902,6 +902,22 @@ impl Engine {
         front.frac.process(&dec, &mut ifs);
         let mut audio = Vec::with_capacity(ifs.len() / 4 + 2);
         self.back.process(&ifs, &mut audio);
+        self.audio_out(audio, out);
+    }
+
+    /// Sound already demodulated (a hardware tuner's, 48 kHz stereo carried as I = left,
+    /// Q = right): the end of the chain only (decoders on the sound, filters, recorder, volume)
+    pub fn process_line(&mut self, block: IqBlock, out: &mut Vec<Frame>) {
+        if block.settle_ms > 0.0 {
+            self.soft_switch(block.settle_ms);
+        }
+        self.offset = 0.0;
+        let audio: Vec<Frame> = block.samples.iter().map(|z| Frame { l: z.re, r: z.im }).collect();
+        self.audio_out(audio, out);
+    }
+
+    /// The demodulated sound to the output: decoders, filters, recorder, volume, delay line
+    fn audio_out(&mut self, mut audio: Vec<Frame>, out: &mut Vec<Frame>) {
         if let Some(r) = &mut self.rtty {
             // Decoders take the demodulated sound, before the listening filters
             let mono: Vec<f32> = audio.iter().map(|f| f.l).collect();

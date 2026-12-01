@@ -33,6 +33,7 @@ the commit.
 | PlutoSDR | network (iiod, TCP 30431): USB at 192.168.2.1, or on the LAN |
 | SoapySDR | any device with a SoapySDR module (Linux) |
 | HPSDR protocol 1 (Hermes-Lite 2, Hermes, Angelia, Orion, Red Pitaya) | UDP 1024, discovery |
+| TEF6686 / TEF6687 radios (Wi-Fi XDR mode), xdrd | XDR protocol (TCP 7373): the tuner demodulates, its sound comes in through the audio input; RDS, stereo, band scan |
 | rtl_tcp | network |
 | SpyServer | network, with the server's own spectrum of its whole band |
 | SDR++ server | network |

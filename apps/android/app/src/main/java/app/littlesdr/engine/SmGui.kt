@@ -36,7 +36,9 @@ sealed interface SmWidget {
     data class InputInt(val id: String, val label: String, val value: Int, val step: Int,
                         override val disabled: Boolean, override val sameLine: Boolean, override val title: String?) : SmWidget
     data class InputText(val id: String, val label: String, val value: String, val maxLen: Int,
-                         override val disabled: Boolean, override val sameLine: Boolean, override val title: String?) : SmWidget
+                         override val disabled: Boolean, override val sameLine: Boolean, override val title: String?,
+                         /** A password: shown masked */
+                         val secret: Boolean = false) : SmWidget
     data class Text(val value: String, val color: Long?,
                     override val disabled: Boolean, override val sameLine: Boolean, override val title: String?) : SmWidget
     data class Header(val value: String,
@@ -84,7 +86,7 @@ object SmGui {
             "slider_float" -> SmWidget.SliderFloat(s("id"), s("label"), f("value"), f("min"), f("max"), f("step"),
                 s("fmt"), i("decimals"), dis, same, title)
             "input_int" -> SmWidget.InputInt(s("id"), s("label"), i("value"), i("step"), dis, same, title)
-            "input_text" -> SmWidget.InputText(s("id"), s("label"), s("value"), i("maxLen"), dis, same, title)
+            "input_text" -> SmWidget.InputText(s("id"), s("label"), s("value"), i("maxLen"), dis, same, title, secret = o["role"]?.jsonPrimitive?.content == "password")
             "text" -> SmWidget.Text(s("value"), o["color"]?.jsonArray?.let { c ->
                 val (r, g, bl, a) = c.map { (it.jsonPrimitive.float * 255).toInt().coerceIn(0, 255).toLong() }
                 (a shl 24) or (r shl 16) or (g shl 8) or bl

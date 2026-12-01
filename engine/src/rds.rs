@@ -169,6 +169,16 @@ impl RdsDecoder {
         self.expect.is_some()
     }
 
+    /// A group decoded elsewhere (a hardware tuner's RDS: blocks A-D, None when in error)
+    pub fn feed_group(&mut self, blocks: [Option<u16>; 4]) {
+        if let Some(pi) = blocks[0] {
+            self.info.pi = Some(pi);
+        }
+        self.group = blocks;
+        self.group_done();
+        self.group = [None; 4];
+    }
+
     /// Forget the station (after retuning)
     pub fn reset(&mut self) {
         self.expect = None;

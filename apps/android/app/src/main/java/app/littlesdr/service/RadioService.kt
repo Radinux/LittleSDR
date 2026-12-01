@@ -37,7 +37,12 @@ class RadioService : LifecycleService() {
         )
         ServiceCompat.startForeground(
             this, NOTIF_ID, buildNotification(Engine.state.value.vfoFrequency, Engine.state.value.mode?.label),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+            // A tuner's sound comes in through the audio input: in the background too, which
+            // Android only allows a service that says it uses the microphone (with the permission)
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                if (Engine.selectedSource.value == "TEF6686" &&
+                    ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0,
         )
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LittleSDR:rx").apply { acquire(12 * 60 * 60 * 1000L) }

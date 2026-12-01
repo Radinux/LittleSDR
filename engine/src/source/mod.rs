@@ -8,6 +8,8 @@ use std::thread::JoinHandle;
 pub mod airspy;
 pub mod hackrf;
 pub mod hermes;
+pub mod linein;
+pub mod xdr;
 pub mod pluto;
 pub mod sdrpp;
 pub mod soapy;
@@ -83,6 +85,14 @@ pub trait WideSpectrum: Send + Sync {
     /// Levels in the server's own scale (SpyServer), not dBm: the display brings them to the
     /// local spectrum's by comparing both where they overlap
     fn relative(&self) -> bool {
+        false
+    }
+    /// Starts a scan of the band by the hardware (a tuner): false when it has none
+    fn scan(&self) -> bool {
+        false
+    }
+    /// A scan is running
+    fn scanning(&self) -> bool {
         false
     }
 }

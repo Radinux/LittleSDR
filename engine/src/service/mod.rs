@@ -359,6 +359,7 @@ impl Service {
         let src = source::spawn(src, cfg, tx);
         // The server's waterfall: first around the frequency, a broadcast band wide (~1 MHz)
         let wf = handles.wide.clone();
+        let line = handles.line;
         if let Some(w) = &wf {
             w.set_view(i.freq, 1e6);
         }
@@ -433,7 +434,8 @@ impl Service {
                             *sh.wide.lock().unwrap() = Some((r.start + span / 2.0, span, Instant::now()));
                         }
                         // Else (or once they stop) the spectrum of what is received
-                        if sh.wide_frame().is_none() {
+                        // (a tuner's sound is not a spectrum: its band map stands in)
+                        if sh.wide_frame().is_none() && !line {
                             d.fft.feed(&block.samples, block.rate, &mut rows);
                         }
                         let (sm, fall, size) = (d.smoothing, d.peak_decay / d.fft.rate, d.fft.size);
@@ -450,7 +452,11 @@ impl Service {
                     out.clear();
                     let (lo, hi, off) = {
                         let mut e = sh.engine.lock().unwrap();
-                        e.process(block, &mut out);
+                        if line {
+                            e.process_line(block, &mut out);
+                        } else {
+                            e.process(block, &mut out);
+                        }
                         let (label, slide, _) = e.take_dab_news();
                         let text = e.take_drm_text();
                         if label.is_some() || slide.is_some() || text.is_some() {
@@ -518,7 +524,14 @@ impl Service {
         let rate = f64::from_bits(self.shared.rate.load(Ordering::Relaxed));
         let rate = if rate > 0.0 { rate } else { i.settings.rate(&i.kind) };
         let fixed = i.kind == "Fichier IQ";
-        if !fixed && rate > 0.0 && needs_retune(freq, i.center, rate, mode) {
+        // A tuner is tuned by every change of frequency
+        let tuner = i.running.as_ref().is_some_and(|r| r.handles.line);
+        if tuner {
+            i.center = freq;
+            if let Some(r) = &i.running {
+                let _ = r.src.ctl.send(SourceCtl::Center(freq as u64));
+            }
+        } else if !fixed && rate > 0.0 && needs_retune(freq, i.center, rate, mode) {
             i.center = page_center(freq, i.freq, i.center, rate, mode);
             if let Some(r) = &i.running {
                 let _ = r.src.ctl.send(SourceCtl::Center(i.center as u64));
@@ -614,6 +627,10 @@ impl Service {
             if bw > 0.0 && mode.default_bandwidth().is_some() {
                 e.control(&EngineCtl::Bandwidth(bw));
             }
+        }
+        // A tuner demodulates FM or AM itself
+        if let Some(x) = i.running.as_ref().and_then(|r| r.handles.xdr.as_ref()) {
+            x.set_fm(matches!(mode, Mode::Wfm | Mode::Nfm));
         }
         // DAB and ADS-B need their own sample rate on an RTL-SDR or an SDRplay
         if own_rate_source(&i.kind) && mode.own_rate() != was {
@@ -825,7 +842,21 @@ impl Service {
         })
     }
     pub fn rds_json(&self) -> String {
+        // A tuner decodes RDS itself
+        if let Some(x) = self.inner.lock().unwrap().running.as_ref().and_then(|r| r.handles.xdr.clone()) {
+            return x.rds_json();
+        }
         self.with_engine(|e| e.rds_json())
+    }
+
+    /// Has the hardware scan the band (a tuner): false when the source has no such scan
+    pub fn band_scan(&self) -> bool {
+        self.shared.wide_ctl.lock().unwrap().clone().is_some_and(|w| w.scan())
+    }
+
+    /// A hardware band scan is running
+    pub fn band_scanning(&self) -> bool {
+        self.shared.wide_ctl.lock().unwrap().clone().is_some_and(|w| w.scanning())
     }
 
     /// Span of the display (Hz): the stream's rate, else the configured one

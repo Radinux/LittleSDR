@@ -157,7 +157,7 @@ fun SourcePanel(
     }
 }
 
-private val NETWORK_SOURCES = setOf("RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Hermes", "PlutoSDR")
+private val NETWORK_SOURCES = setOf("RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Hermes", "PlutoSDR", "TEF6686")
 
 /** Material 3 rendering of an SDR++ SmGui menu. Consecutive "same line" widgets share a row. */
 @Composable
@@ -279,7 +279,8 @@ private fun SmWidgetView(
                 label = { Text(w.title ?: w.label.ifBlank { "Valeur" }) },
                 singleLine = true,
                 enabled = enabled,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = KeyboardType.Uri),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, keyboardType = if (w.secret) KeyboardType.Password else KeyboardType.Uri),
+                visualTransformation = if (w.secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 keyboardActions = KeyboardActions(onDone = { commit(text) }),
                 shape = RoundedCornerShape(16.dp),
                 colors = roundedFieldColors(),

@@ -977,6 +977,18 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             val found = sortedSetOf<Long>()
             try {
                 _fmScan.value = 0f
+                // A tuner (TEF6686) scans the band itself, in a few seconds
+                if (Engine.bandScan()) {
+                    val t0 = System.currentTimeMillis()
+                    while (isActive && Engine.bandScanning() && System.currentTimeMillis() - t0 < 20_000) {
+                        _fmScan.value = ((System.currentTimeMillis() - t0) / 5_000f).coerceAtMost(0.95f)
+                        delay(200)
+                    }
+                    delay(400)
+                    Engine.fmStations().forEach { found += kotlin.math.round(it / 100e3).toLong() }
+                    if (found.isNotEmpty()) saveFmStations(found.map { FmStation(it * 100e3, names[it]) })
+                    return@launch
+                }
                 tune(FM_BAND.start + 100e3)
                 delay(900)
                 while (isActive) {

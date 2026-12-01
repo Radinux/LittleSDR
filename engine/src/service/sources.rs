@@ -7,7 +7,7 @@
 use crate::source::{self, Source};
 use serde_json::{json, Value};
 
-pub const SOURCES: [&str; 13] = ["RTL-SDR", "Airspy", "Airspy HF+", "HackRF", "SDRplay", "PlutoSDR", "SoapySDR", "Hermes", "RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Fichier IQ"];
+pub const SOURCES: [&str; 14] = ["RTL-SDR", "Airspy", "Airspy HF+", "HackRF", "SDRplay", "PlutoSDR", "SoapySDR", "Hermes", "TEF6686", "RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Fichier IQ"];
 
 /// Sources this platform can use: no SoapySDR on Android (no build of it for the phone)
 pub fn available() -> impl Iterator<Item = &'static str> {
@@ -80,6 +80,9 @@ pub struct SourceSettings {
     pub pluto_rate: f64,
     pub pluto_gain: f32,
     pub pluto_agc: bool,
+    /// Hardware tuner over the XDR protocol (TEF6686 Wi-Fi, xdrd): host:port and password
+    pub xdr_host: String,
+    pub xdr_password: String,
 }
 
 impl Default for SourceSettings {
@@ -125,6 +128,8 @@ impl Default for SourceSettings {
             pluto_rate: 2.4e6,
             pluto_gain: 40.0,
             pluto_agc: true,
+            xdr_host: String::new(),
+            xdr_password: String::new(),
         }
     }
 }
@@ -145,6 +150,7 @@ impl SourceSettings {
             "sdrpp_host": self.sdrpp_host, "sdrpp_type": self.sdrpp_type,
             "hermes_host": self.hermes_host, "hermes_rate": self.hermes_rate, "hermes_gain": self.hermes_gain,
             "pluto_host": self.pluto_host, "pluto_rate": self.pluto_rate, "pluto_gain": self.pluto_gain, "pluto_agc": self.pluto_agc,
+            "xdr_host": self.xdr_host, "xdr_password": self.xdr_password,
         })
     }
 
@@ -194,6 +200,8 @@ impl SourceSettings {
             pluto_rate: f("pluto_rate", d.pluto_rate),
             pluto_gain: f("pluto_gain", d.pluto_gain as f64) as f32,
             pluto_agc: b("pluto_agc", d.pluto_agc),
+            xdr_host: s("xdr_host", ""),
+            xdr_password: s("xdr_password", ""),
         }
     }
 
@@ -211,6 +219,8 @@ impl SourceSettings {
             "SoapySDR" => self.soapy_rate,
             "Hermes" => self.hermes_rate,
             "PlutoSDR" => self.pluto_rate,
+            // A tuner: its sound, from the audio input
+            "TEF6686" => source::linein::RATE,
             // SDR++: the server's own rate
             _ => 0.0,
         }
@@ -355,6 +365,11 @@ pub fn menu(kind: &str, s: &SourceSettings, i: &SourceInfo, usb_present: bool) -
             w.push(combo("hermes_rate", "Débit", "rate", nearest(&source::hermes::RATES, s.hermes_rate), source::hermes::RATES.iter().map(|&r| rate_label(r)).collect()));
             w.push(slider("hermes_gain", "Gain (LNA du Hermes-Lite ; en dessous de 0 : atténuateur)", "gain", s.hermes_gain, source::hermes::GAIN_MIN, source::hermes::GAIN_MAX, 1.0, "%.0f dB", false));
             w.push(info("Récepteurs OpenHPSDR protocole 1 : Hermes-Lite 2, Hermes, Angelia, Orion, Red Pitaya."));
+        }
+        "TEF6686" => {
+            w.push(text("xdr_host", "Tuner (hôte:port, 7373 par défaut)", "host", &s.xdr_host));
+            w.push(text("xdr_password", "Mot de passe XDR", "password", &s.xdr_password));
+            w.push(info("Radio TEF6686 / TEF6687 en Wi-Fi (mode XDR-GTK), ou xdrd. Le son vient de l'entrée audio (carte son USB, entrée ligne) : relie-y la sortie casque ou ligne de la radio. Le spectre est la carte de la bande ; « Rechercher » la fait balayer par le tuner."));
         }
         "PlutoSDR" => {
             w.push(text("pluto_host", "Adresse (vide : 192.168.2.1, branché en USB)", "host", &s.pluto_host));
@@ -513,6 +528,14 @@ pub fn apply(kind: &str, s: &mut SourceSettings, i: &SourceInfo, id: &str, b: bo
             s.hermes_gain = f.round().clamp(source::hermes::GAIN_MIN, source::hermes::GAIN_MAX);
             Change::Gain(s.gain(kind))
         }
+        "xdr_host" => {
+            s.xdr_host = text_v.trim().to_string();
+            Change::Restart
+        }
+        "xdr_password" => {
+            s.xdr_password = text_v.to_string();
+            Change::Restart
+        }
         "pluto_host" => {
             s.pluto_host = text_v.trim().to_string();
             Change::Restart
@@ -638,6 +661,16 @@ pub fn open(kind: &str, s: &SourceSettings, usb_fd: Option<i32>) -> Result<(Box<
             h.hermes = Some(hm.status.clone());
             Box::new(hm)
         }
+        "TEF6686" => {
+            if s.xdr_host.is_empty() {
+                return Err("indiquez l'adresse du tuner".into());
+            }
+            let x = source::xdr::Xdr::new(&s.xdr_host, &s.xdr_password);
+            h.wide = Some(std::sync::Arc::new(source::xdr::XdrWide(x.shared.clone())));
+            h.xdr = Some(x.shared.clone());
+            h.line = true;
+            Box::new(x)
+        }
         "PlutoSDR" => {
             let p = source::pluto::Pluto { host: s.pluto_host.clone(), status: Default::default() };
             h.pluto = Some(p.status.clone());
@@ -700,6 +733,10 @@ pub struct Handles {
     pub kiwi_wf: Option<std::sync::Arc<source::kiwisdr::KiwiWaterfall>>,
     /// The server's spectrum shown in place of the received band (KiwiSDR, SpyServer)
     pub wide: Option<std::sync::Arc<dyn source::WideSpectrum>>,
+    /// A hardware tuner (XDR): its state, RDS and band map
+    pub xdr: Option<std::sync::Arc<source::xdr::XdrShared>>,
+    /// The source sends demodulated sound (a tuner), not IQ: tuned by every frequency change
+    pub line: bool,
 }
 
 impl Handles {
@@ -735,6 +772,14 @@ impl Handles {
         }
         if let Some(st) = &self.pluto {
             i.status = st.lock().unwrap().message.clone();
+        }
+        if let Some(x) = &self.xdr {
+            let st = x.status.lock().unwrap();
+            i.status = if st.connected && st.dbf != 0.0 {
+                format!("{} · {:.1} dBf{}", st.message, st.dbf, if st.stereo { " · stéréo" } else { "" })
+            } else {
+                st.message.clone()
+            };
         }
         if let Some((st, inf)) = &self.file {
             i.file_pos = st.pos.load(std::sync::atomic::Ordering::Relaxed) as f64 / inf.rate;

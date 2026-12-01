@@ -193,6 +193,17 @@ pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_setOptionString(mu
     }
 }
 
+/// A hardware band scan (a tuner): started? / running?
+#[no_mangle]
+pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_bandScan(_: JNIEnv, _: JClass) -> jboolean {
+    if svc().is_some_and(|v| v.band_scan()) { JNI_TRUE } else { JNI_FALSE }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_bandScanning(_: JNIEnv, _: JClass) -> jboolean {
+    if svc().is_some_and(|v| v.band_scanning()) { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// The engine's version and abilities (works before init)
 #[no_mangle]
 pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_engineInfo(mut env: JNIEnv, _: JClass) -> jstring {

@@ -282,6 +282,8 @@ object Engine {
         RttyState.parse(NativeBridge.rttyJson())
     }
     suspend fun info(): EngineInfo = call { EngineInfo.parse(NativeBridge.engineInfo()) }
+    suspend fun bandScan(): Boolean = call { NativeBridge.bandScan() }
+    suspend fun bandScanning(): Boolean = call { NativeBridge.bandScanning() }
     /** FM broadcast stations standing out in the band shown (Hz) */
     suspend fun fmStations(): List<Double> = call { NativeBridge.fmStations().let { a -> (0 until a.size / 2).map { a[2 * it] } } }
 

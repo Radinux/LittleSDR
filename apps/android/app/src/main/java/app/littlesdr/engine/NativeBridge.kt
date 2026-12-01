@@ -60,6 +60,9 @@ object NativeBridge {
     @JvmStatic external fun rttyJson(): String
     /** The engine's version and abilities (EngineInfo), before init too */
     @JvmStatic external fun engineInfo(): String
+    /** A hardware band scan (a tuner): started? / running? */
+    @JvmStatic external fun bandScan(): Boolean
+    @JvmStatic external fun bandScanning(): Boolean
     /** FM stations in the band shown: frequency, level, frequency, level… */
     @JvmStatic external fun fmStations(): DoubleArray
 

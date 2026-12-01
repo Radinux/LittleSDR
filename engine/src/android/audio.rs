@@ -40,6 +40,9 @@ extern "C" {
     fn AAudioStream_getFramesPerBurst(s: *mut Stream) -> i32;
     fn AAudioStream_setBufferSizeInFrames(s: *mut Stream, n: i32) -> i32;
     fn AAudioStream_getSampleRate(s: *mut Stream) -> i32;
+    fn AAudioStream_getChannelCount(s: *mut Stream) -> i32;
+    fn AAudioStream_read(s: *mut Stream, buffer: *mut c_void, frames: i32, timeout_ns: i64) -> i32;
+    fn AAudioStreamBuilder_setInputPreset(b: *mut Builder, v: i32);
 }
 
 const DIRECTION_OUTPUT: i32 = 0;
@@ -145,5 +148,76 @@ pub fn stop() {
         AAudioStream_requestStop(o.stream);
         AAudioStream_close(o.stream);
         drop(Box::from_raw(o.ring));
+    }
+}
+
+// ---------------------------------------------------------------- input
+
+const DIRECTION_INPUT: i32 = 1;
+/// No automatic gain or noise suppression: the line's sound as it is
+const PRESET_UNPROCESSED: i32 = 9;
+
+/// Sound in (line in, USB sound card; the microphone when nothing else is there): a float
+/// stream read in blocks. Needs the RECORD_AUDIO permission.
+pub struct Capture {
+    stream: *mut Stream,
+    pub rate: f64,
+    pub channels: usize,
+}
+
+// Only used from the source's thread
+unsafe impl Send for Capture {}
+
+impl Capture {
+    pub fn open(rate: u32) -> Result<Capture, String> {
+        // SAFETY: plain AAudio C calls on pointers it hands out
+        unsafe {
+            let mut b = std::ptr::null_mut();
+            if AAudio_createStreamBuilder(&mut b) != 0 {
+                return Err("entrée son : AAudio indisponible".into());
+            }
+            AAudioStreamBuilder_setDirection(b, DIRECTION_INPUT);
+            AAudioStreamBuilder_setSharingMode(b, SHARING_SHARED);
+            AAudioStreamBuilder_setPerformanceMode(b, PERF_POWER_SAVING);
+            AAudioStreamBuilder_setInputPreset(b, PRESET_UNPROCESSED);
+            AAudioStreamBuilder_setSampleRate(b, rate as i32);
+            AAudioStreamBuilder_setChannelCount(b, 2);
+            AAudioStreamBuilder_setFormat(b, FORMAT_FLOAT);
+            let mut s = std::ptr::null_mut();
+            let r = AAudioStreamBuilder_openStream(b, &mut s);
+            AAudioStreamBuilder_delete(b);
+            if r != 0 {
+                return Err(format!("entrée son refusée ({r}) : autorise le micro à LittleSDR"));
+            }
+            if AAudioStream_requestStart(s) != 0 {
+                AAudioStream_close(s);
+                return Err("entrée son : démarrage impossible".into());
+            }
+            let c = Capture { stream: s, rate: AAudioStream_getSampleRate(s) as f64, channels: AAudioStream_getChannelCount(s).max(1) as usize };
+            log(&format!("AAudio: capturing at {} Hz, {} channel(s)", c.rate, c.channels));
+            Ok(c)
+        }
+    }
+
+    /// Up to `frames` frames (interleaved floats appended to `out`), waiting at most 100 ms
+    pub fn read(&mut self, frames: usize, out: &mut Vec<f32>) -> Result<usize, String> {
+        let mut buf = vec![0f32; frames * self.channels];
+        // SAFETY: buf holds frames × channels floats
+        let n = unsafe { AAudioStream_read(self.stream, buf.as_mut_ptr() as *mut c_void, frames as i32, 100_000_000) };
+        if n < 0 {
+            return Err(format!("entrée son interrompue ({n})"));
+        }
+        out.extend_from_slice(&buf[..n as usize * self.channels]);
+        Ok(n as usize)
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // SAFETY: the stream is ours, read only from this thread
+        unsafe {
+            AAudioStream_requestStop(self.stream);
+            AAudioStream_close(self.stream);
+        }
     }
 }

@@ -2,6 +2,8 @@
 //! mode, VFO) without stopping the stream or the sound, and audio outputs.
 //! Separate from the Android app for now; the same engine is meant to drive LittleSDR on
 //! Android (through JNI) and on Linux.
+// The settings' json! literal (one entry per receiver setting) goes past the default depth
+#![recursion_limit = "256"]
 
 pub mod aac;
 pub mod adsb;
