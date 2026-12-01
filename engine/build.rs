@@ -122,7 +122,7 @@ fn commit() {
             _ => adds += 1,
         }
     }
-    let dirty = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.trim().is_empty());
+    let dirty = git(&["status", "--porcelain", "--untracked-files=no", "--", "."]).is_some_and(|s| !s.trim().is_empty());
     let major = env!("CARGO_PKG_VERSION_MAJOR");
     let counted = any.then(|| format!("{major}.{adds}.{fixes}"));
     // The engine's own repository: each update from LittleSDR bundles many changes in one
