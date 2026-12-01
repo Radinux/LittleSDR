@@ -1,84 +1,96 @@
-# LittleSDR engine
+# LittleSDR Engine
 
-The SDR engine of LittleSDR, in Rust — separate from the Android app for now. The same engine
-is meant to drive LittleSDR on Android (through JNI) and on Linux.
+The software-defined radio engine behind [LittleSDR](https://github.com/Radinux/LittleSDR),
+in Rust: receivers, signal processing, demodulators and decoders, the display spectrum and its
+Vulkan rendering. The same engine drives the Android app (through JNI) and the Linux desktop
+app, and runs on its own as a command-line receiver.
 
-**Goal:** change receiver settings (sample rate, mode, frequency) while listening, without
-stopping the dongle or cutting the sound.
+**Goal:** change any receiver setting (sample rate, mode, frequency, receiver) while listening,
+without stopping the device or cutting the sound.
 
-## What works
+It is developed inside the LittleSDR repository (`engine/`); this repository is its copy on
+its own, updated from there.
 
-- Sources: RTL-SDR over USB (system `librtlsdr`, asynchronous transfers, Blog V4 OK), rtl_tcp
-- WFM with stereo (pilot PLL, falls back to mono when the pilot is weak, 50 µs de-emphasis per
-  channel), NFM, AM, USB, LSB and CW, 48 kHz stereo audio
-- AM / SSB / CW bandwidth adjustable live (crossfaded filter swap, no click); SSB and CW run
-  their channel filter and AGC (look-ahead, hang) at 12 kHz; CW pitch adjustable
-- Tuning by absolute frequency: inside the captured band only the VFO moves, the dongle is
-  retuned only when the channel leaves the clean part of the band or nears the DC spike
-- HF: RTL-SDR Blog V4 upconverter handled by the driver; direct sampling (`--ds 2`) for others
-- RTTY decoder on USB / LSB audio: any baud rate and shift (45.45 Bd / 170 Hz amateur,
-  50 Bd / 450 Hz weather), polarity found automatically (or forced), US or ITA2 figures,
-  follows a mistuned signal, squelch (framing
-  quality + energy on the tones) so noise prints nothing; text on stdout
-- DAB+ digital radio (mode I, Band III): OFDM sync (null symbol, phase reference, cyclic
-  prefix), DQPSK, FIC (ensemble, services, labels), MSC time de-interleaving, EEP Viterbi,
-  DAB+ superframes with Reed-Solomon, HE-AAC v1/v2 through FAAD2 (system libfaad, GPL-2+).
-  Checked on a real capture (Paris, 11D "Métropolitain 1", 13 services): no FIC error, no
-  audio error. `--mode dab --freq 11D --service "radio classique"`, then `dab list`,
-  `dab play nrj`; channel names (5A..13F) work as frequencies. Programme text (Dynamic
-  Label: title, artist) printed as it changes; slideshow pictures (MOT: logos, covers)
-  saved as `dab-<service>.jpg`. Single frequency networks: the FFT window is timed on the
-  earliest strong path
-- Meteor-M LRPT weather pictures: QPSK / OQPSK demodulator (carrier from the 4th power of
-  the signal, Costas loop, symbol clock), frame sync under any phase, Viterbi, CCSDS
-  descrambling, Reed-Solomon, packets, MSU-MR JPEG decompression, PNG per channel + colour
-  composite. Checked on a real Meteor-M2-4 pass (OQPSK + differential coding): 98 % of the
-  frames, 11 min 44 s decoded in 19 s (`cargo run --release --example lrpt_file -- pass.wav`).
-  Live: `--mode lrpt --freq 137.9M`; progress every 10 s, pictures saved on `lrpt save`, on
-  quit and when leaving the mode (`meteor-YYYYMMDD-HHMM_*.png`)
-- Signal meter: channel power and noise floor (dBFS), SNR, ADC clipping; warns unasked when
-  the gain is clearly too high (ADC clipping) or too low (`meter on` prints it every second)
-- Bias-tee for active antennas (`--bias-tee`, `bt on|off`), always switched off on exit (Ctrl+C included)
-- RDS on broadcast FM: station name, RadioText, programme type, PI (own 57 kHz Costas loop,
-  biphase timing, checkword block sync); checked on two Paris stations with no block error
-- Impulse noise blanker on the raw IQ (ignition, electric fences)
-- Switchable audio filters: high-pass, low-pass, CW peak, manual notch, automatic notch (LMS),
-  noise reduction (spectral), equalizer, audio AGC, limiter. Every filter runs all the time and
-  its switch crossfades over 10 ms: no click, and adaptive filters are already converged
-- Live sample-rate change: only the front end is rebuilt (tens of µs); demodulator, filters and
-  sound output keep running. The few ms of samples in flight at the old rate are faded out.
-- Sound card output (cpal) with clock-drift compensation, or WAV output for tests
+## Version
 
-## Try it
+The engine has its own version, apart from the apps built on it: **`2.<features>.<fixes>`**.
+2 is the stable generation (1 was the beta); the two other numbers count the features added
+to the engine and the fixes made. In LittleSDR, `build.rs` counts them from the engine's
+commits at each build: each says what it is in a `Moteur: ajout|correction|entretien` trailer
+(feature, fix, maintenance — the latter counted in neither), and `history.tsv` classifies the
+commits made before that rule. Here, each update from LittleSDR writes the version in
+`VERSION`. A build with uncommitted changes ends in `+`. `littlesdr --version` prints it with
+the commit.
+
+## Receivers
+
+| Receiver | How |
+|---|---|
+| RTL-SDR (Blog V4 included) | USB, `librtlsdr`; Android: USB file descriptor |
+| Airspy R2 / Mini, Airspy HF+ | USB, `libairspy` / `libairspyhf` loaded at run time |
+| HackRF One | USB, `libhackrf` |
+| SDRplay RSP | SDRplay API 3 (Linux) |
+| PlutoSDR | network (iiod, TCP 30431): USB at 192.168.2.1, or on the LAN |
+| SoapySDR | any device with a SoapySDR module (Linux) |
+| HPSDR protocol 1 (Hermes-Lite 2, Hermes, Angelia, Orion, Red Pitaya) | UDP 1024, discovery |
+| rtl_tcp | network |
+| SpyServer | network, with the server's own spectrum of its whole band |
+| SDR++ server | network |
+| KiwiSDR | WebSocket, 12 kHz IQ, with the server's 0–30 MHz waterfall |
+| IQ WAV files | played back in real time, looped |
+
+## Modes and decoders
+
+- **Analogue:** WFM (stereo, RDS: station name, radiotext, programme type), NFM, AM, DSB,
+  USB, LSB, CW, raw IQ; adjustable bandwidth, noise blanker, noise reduction, automatic notch,
+  switchable audio filter chain.
+- **DAB+:** OFDM mode I, FIC, MSC, HE-AAC (FAAD2), programme text, slideshow, single
+  frequency networks, loss concealment.
+- **DRM:** OFDM (robustness modes A–D), FAC, SDC, MSC, AAC (FAAD2 DRM build) and xHE-AAC
+  (libxaac), text messages, loss concealment.
+- **Meteor-M LRPT:** QPSK / OQPSK, Viterbi, Reed-Solomon, MSU-MR pictures.
+- **ADS-B** (1090 MHz), **VOR** (radial and Morse ident), **M17** (digital voice, Codec2),
+  **FT8 / FT4**, **RTTY**, **CW** skimmer, **SSTV** (Martin, Scottie, Robot, PD).
+- Recorder (audio, or IQ of the whole band or of the tuned channel), signal meter.
+
+## Use
 
 ```
 cargo build --release
-./target/release/littlesdr --freq 96.5M            # RTL-SDR on USB, WFM
-./target/release/littlesdr --rtltcp 127.0.0.1:1234 --freq 145.8M --mode nfm
-./target/release/littlesdr --freq 7.1M --mode lsb --gain 40 --bias-tee   # 40 m, active loop
+./target/release/littlesdr --freq 96.5M                       # RTL-SDR on USB, WFM
+./target/release/littlesdr --spy host:5555 --freq 7.1M --mode lsb
+./target/release/littlesdr --kiwi host:8073 --freq 13790k --mode drm
+./target/release/littlesdr --file pass.wav --mode lrpt
+./target/release/littlesdr --version
 ```
 
-Live commands on stdin: `freq 101.1M` (`freq +500` / `freq -1k` to step), `rate 1.024M`,
-`mode wfm|nfm|am|usb|lsb|cw|lrpt|dab`, `bw 2.4k`, `pitch 650`, `gain 30` / `gain auto`, `ds 0|1|2`,
-`vol 1.2`, `stereo on|off`, `nb on|off [threshold]`, `fx nr on`, `fx notch hz 1200`, `status`,
-`meter on|off`, `rtty on|off`, `rtty shift 450`, `rtty baud 50`, `rtty ita2 on`, `rtty rev on|off|auto`,
-`quit`. `--script "5s rate 1.024M; 10s quit"` runs commands at given times,
-`--wav out.wav` records instead of playing.
+Receivers: `--usb [N]`, `--rtltcp`, `--spy`, `--kiwi`, `--hackrf [--amp]`, `--soapy ARGS`,
+`--sdrpp`, `--file IQ.wav [--loop] [--center HZ]`. Commands typed while it runs: `freq 101.1M`
+(`freq +500` to step), `rate 1.024M`, `mode …`, `bw 2.4k`, `gain 30|auto`, `stereo on|off`,
+`nb on|off`, `fx nr on`, `dab list`, `dab play <name>`, `ft8 on`, `rec iq`, `status`, `quit`;
+`littlesdr --help` lists them all. `--script "5s rate 1.024M; 10s quit"` runs commands at
+given times.
 
-## Layout
+The `examples/` decode recordings (`dab_file`, `drm_file`, `lrpt_file`, `ft8_file`,
+`sstv_file`, `adsb_file`…) and probe network receivers (`spy_svc`, `kiwi_svc`,
+`fm_stations`…).
 
-- `src/dsp.rs` — FIR design, decimator, crossfading filter swap, polyphase upsampler, resampler,
-  NCO, FM discriminator, de-emphasis, noise blanker (+ tests)
-- `src/rtty.rs` — RTTY decoder (+ tests, including through the whole engine)
-- `src/dab/` — DAB+: OFDM, FEC, FIC, MSC, superframes, PAD (text, slideshow) (+ tests, `tests/dab_capture.rs` on real data)
-- `src/aac.rs` — FAAD2 binding (AAC, HE-AAC v1/v2)
-- `src/rs.rs` — Reed-Solomon, any GF(256) code (LRPT, DAB+)
-- `src/lrpt/` — Meteor LRPT: demodulator, FEC (Viterbi, Reed-Solomon), frames, images (+ tests)
-- `src/meter.rs` — signal meter and ADC overload detection (+ tests)
-- `src/linear.rs` — AM, SSB and CW demodulators, IF AGC (+ tests)
-- `src/stereo.rs` — broadcast FM stereo decoder
-- `src/rds.rs` — RDS decoder (+ tests with a synthetic transmitter)
-- `src/audio_fx.rs` — switchable audio filter chain (+ tests)
-- `src/engine.rs` — the demodulation chain and its live reconfiguration
-- `src/source/` — RTL-SDR USB, rtl_tcp
-- `src/audio.rs` — sound card and WAV outputs
+## As a library
+
+`littlesdr::service::Service` is what the apps use: it owns the receiver, the DSP thread, the
+display spectrum and waterfall history, the sound, the decoders' state and persisted
+settings, and is driven by plain calls (`select_source`, `tune`, `set_mode`, `start`,
+`state`…) and JSON for the richer state. `src/android/` adds the JNI entry points and the
+Vulkan renderer of the Android app.
+
+## Build notes
+
+- Linux: `librtlsdr`, `libfaad` (AAC) from the system; `third_party/libxaac/build` (or
+  `LIBXAAC_DIR`) for xHE-AAC. Without a decoder the engine still builds, that audio stays
+  silent.
+- Android: `scripts/build-android-aac.sh` and `scripts/build-android-codec2.sh` build the
+  decoders for the app's ABIs.
+
+## Licence
+
+GPL-3.0-or-later (see `LICENSE`).

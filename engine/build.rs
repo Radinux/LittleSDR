@@ -75,20 +75,22 @@ fn shaders() {
 fn commit() {
     let dir = env!("CARGO_MANIFEST_DIR");
     println!("cargo:rerun-if-changed=history.tsv");
+    println!("cargo:rerun-if-changed=VERSION");
     let git = |args: &[&str]| {
         std::process::Command::new("git").args(args).current_dir(dir).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string())
     };
     const IMPORT: &str = "1b5f7e5a17376f4ad0bad0bac0dc8e9b6f7a26df";
     let hash = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_default().trim().to_string();
-    let known: std::collections::HashMap<String, String> = std::fs::read_to_string(format!("{dir}/history.tsv"))
-        .unwrap_or_default()
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| {
-            let mut f = l.split('\t');
-            Some((f.next()?.to_string(), f.next()?.to_string()))
-        })
-        .collect();
+    // history.tsv by commit, and by subject: in the engine's own repository (split from
+    // LittleSDR) the same commits have other hashes
+    let mut known = std::collections::HashMap::<String, String>::new();
+    for l in std::fs::read_to_string(format!("{dir}/history.tsv")).unwrap_or_default().lines().filter(|l| !l.starts_with('#')) {
+        let mut f = l.splitn(3, '\t');
+        if let (Some(h), Some(k), Some(subject)) = (f.next(), f.next(), f.next()) {
+            known.insert(h.to_string(), k.to_string());
+            known.insert(subject.to_lowercase(), k.to_string());
+        }
+    }
     let fmt = "--format=%h%x09%(trailers:key=Moteur,valueonly,separator=%x20)%x09%s";
     let logs: Vec<String> = if git(&["merge-base", "--is-ancestor", IMPORT, "HEAD"]).is_some() {
         [git(&["log", fmt, &format!("{IMPORT}..HEAD"), "--", "."]), git(&["log", fmt, &format!("{IMPORT}^2")])].into_iter().flatten().collect()
@@ -105,7 +107,7 @@ fn commit() {
         any = true;
         let kind = if !trailer.is_empty() {
             trailer
-        } else if let Some(k) = known.get(h) {
+        } else if let Some(k) = known.get(h).or_else(|| known.get(&subject)) {
             k.clone()
         } else if ["clippy", "readme", " doc"].iter().any(|w| subject.contains(w)) {
             "entretien".into()
@@ -122,7 +124,15 @@ fn commit() {
     }
     let dirty = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.trim().is_empty());
     let major = env!("CARGO_PKG_VERSION_MAJOR");
-    let version = if any { format!("{major}.{adds}.{fixes}{}", if dirty { "+" } else { "" }) } else { String::new() };
+    let counted = any.then(|| format!("{major}.{adds}.{fixes}"));
+    // The engine's own repository: each update from LittleSDR bundles many changes in one
+    // commit and writes the version counted there in VERSION
+    let in_littlesdr = git(&["merge-base", "--is-ancestor", IMPORT, "HEAD"]).is_some();
+    let written = std::fs::read_to_string(format!("{dir}/VERSION")).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let version = match (in_littlesdr, written, counted) {
+        (false, Some(v), _) | (true, _, Some(v)) | (false, None, Some(v)) => format!("{v}{}", if dirty { "+" } else { "" }),
+        _ => String::new(),
+    };
     println!("cargo:rustc-env=LITTLESDR_COMMIT={hash}");
     println!("cargo:rustc-env=LITTLESDR_ADDITIONS={version}");
     if let Some(g) = git(&["rev-parse", "--git-dir"]) {
