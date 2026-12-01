@@ -46,6 +46,8 @@ pub struct SdcInfo {
     pub streams: Vec<(u16, u16)>,
     pub labels: Vec<(u8, String)>,
     pub audio: Vec<AudioInfo>,
+    /// Data applications announced (entity type 5)
+    pub data_apps: u8,
 }
 
 pub struct SdcDecoder {
@@ -132,6 +134,7 @@ fn parse(b: &[u8]) -> SdcInfo {
                 let bytes: Vec<u8> = (0..len).filter_map(|_| get(&mut i, 8).map(|v| v as u8)).collect();
                 info.labels.push((sid, String::from_utf8_lossy(&bytes).trim_end_matches('\0').trim().to_string()));
             }
+            5 => info.data_apps += 1,
             9 if len >= 2 => {
                 let short_id = get(&mut i, 2).unwrap_or(0) as u8;
                 let stream = get(&mut i, 2).unwrap_or(0) as u8;

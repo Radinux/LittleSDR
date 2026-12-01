@@ -196,7 +196,13 @@ impl DrmReceiver {
         match &self.sdc_info {
             Some(s) => {
                 let label = s.labels.first().map(|l| l.1.as_str()).unwrap_or("");
-                let audio = s.audio.first().map(|a| a.describe()).unwrap_or_default();
+                // No audio entity but an application one: a data service. North Korea's KCBS
+                // (3205 kHz…) sends its audio that way, in a modified EVS no receiver decodes.
+                let audio = match s.audio.first() {
+                    Some(a) => a.describe(),
+                    None if s.data_apps > 0 => "service de données, pas d'audio DRM".into(),
+                    None => String::new(),
+                };
                 format!("{label} ({audio})")
             }
             None => String::new(),
