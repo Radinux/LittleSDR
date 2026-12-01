@@ -30,8 +30,9 @@ pub mod stereo;
 pub mod vor;
 pub mod xaac;
 
-/// The engine's own version, apart from the apps built on it: the number of additions made
-/// to it (its commits; "+" when built with changes not yet committed), else the crate's
+/// The engine's own version, apart from the apps built on it: "ajouts.corrections", the
+/// features added and the fixes made ("+" when built with changes not yet committed; see
+/// build.rs), else the crate's
 pub const VERSION: &str = if env!("LITTLESDR_ADDITIONS").is_empty() { env!("CARGO_PKG_VERSION") } else { env!("LITTLESDR_ADDITIONS") };
 /// The commit it was built from (empty outside a git checkout)
 pub const COMMIT: &str = env!("LITTLESDR_COMMIT");

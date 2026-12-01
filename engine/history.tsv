@@ -1,0 +1,92 @@
+# Additions to the engine before commit trailers: commit, kind (ajout = feature, correction = fix,
+# entretien = maintenance, not counted), subject. Since then each engine commit says it in a
+# "Moteur: ajout|correction|entretien" trailer. The engine's version is ajouts.corrections (build.rs).
+499b563	ajout	LittleSDR Engine séparé de l'app : sa propre version (nombre d'ajouts faits au moteur), réglages en deux parties
+c16dd47	ajout	Espace FM : radio FM façon autoradio (RDS, stéréo, recherche, stations, spectre de la bande)
+5695fcf	correction	SpyServer : spectre du serveur ramené à l'échelle du spectre local (waterfall uniformément bleu, courbe invisible)
+f71d6a8	ajout	Joystick : changement de page en bout de fenêtre (vue, bande reçue et spectre serveur)
+69b6682	correction	Spectre serveur : le pincement ressort du zoom (palier plus large demandé dès que la vue dépasse la largeur)
+1f625a3	correction	Spectre serveur : le zoom garde la vue (plus de retour à 660/330/165 kHz à chaque palier)
+08b4666	ajout	SpyServer : le spectre du serveur dans l'affichage (toute la bande du récepteur, zoom, suit la fréquence)
+162d6df	ajout	Sources Hermes (OpenHPSDR protocole 1 : Hermes-Lite 2, Hermes, Angelia, Orion, Red Pitaya) et PlutoSDR (iiod réseau)
+207e491	ajout	FT8, VOR et ADS-B : distances depuis l'antenne du KiwiSDR ou du SpyServer utilisé
+10a9e07	correction	DRM : signaler un service de données sans audio (KCBS 3205 kHz : EVS modifié dans le canal de données)
+ff06455	ajout	KiwiSDR : le waterfall du serveur dans le spectre, sans prendre la place du son
+c5652a0	ajout	Mode M17 : voix numérique radioamateur
+f7398c8	ajout	Module VOR : radial et indicatif des balises de radionavigation
+27c70b2	correction	DRM : largeur de bloc prise du FAC, trames de contrôle impossibles rejetées
+2f9fcd3	ajout	Sources SoapySDR et serveur SDR++
+fe4bea4	ajout	Récepteur HackRF One
+311b6bd	ajout	Cascade : lissage plus fort dézoomée, 9 palettes en plus
+fd2a483	correction	Cascade : moins de grain dézoomée
+51772b0	ajout	DRM : masquage des pertes comme en DAB+
+52e4988	correction	DRM : nouvelle recherche quand le mode de robustesse trouvé était le mauvais
+efbaa5c	correction	DRM AAC : le son au lieu d'un bourdonnement
+adf2ab5	ajout	DRM : son des stations en AAC (RRI et la plupart des radios européennes)
+8596134	ajout	DRM : la grille officielle des émissions ; fichiers IQ utilisables sur Android
+b1b33b1	ajout	DRM : nouvelle interface, en récepteur ondes courtes
+377f2b8	ajout	Réduction de bruit (NR) et notch automatique (AN) à côté du noise blanker ; réglages en portrait
+220ab88	correction	KiwiSDR : lecture à la manière de SDR++ (tampon réseau et cadence régulière)
+bcfde9c	ajout	Cascade lissée quand on dézoome
+61cd28c	ajout	FM : bande passante réglable en WFM et NFM
+f060168	ajout	App : espace ADS-B (carte des avions)
+6a4139d	ajout	Moteur : ADS-B (avions sur 1090 MHz)
+cddaa72	ajout	Moteur : Airspy R2 / Mini, Airspy HF+ et SDRplay
+f15c87e	correction	DAB+ : masquage des pertes (plus de trous de 120 ms dans le son)
+f1fdf06	ajout	Logos : celui que la station envoie sur le multiplex quand l'annuaire n'en a pas
+d7917b2	entretien	README à jour (moteur Rust, autoradio DAB+, DRM, LRPT), signature de publication hors dépôt
+ed3928f	correction	DAB : chaque canal repart de zéro, liste des multiplex à jour, suivi de station (AF)
+a304748	correction	KiwiSDR : refus expliqué, lecture arrêtée pour de vrai, serveurs refusants marqués
+f06d0e7	correction	FT8 en KiwiSDR : flux de ~11 999 Hz accepté
+f184b26	correction	Cascade lisse aussi sur les flux étroits (KiwiSDR), anciens réglages relus
+aeb6793	correction	Cascade lisse et réglages FFT de nouveau actifs
+6cc69f5	ajout	1.1.0 : DAB+ et DRM en interfaces séparées, nouvel écran de radio numérique
+37dd791	ajout	1.0.0 : moteur LittleSDR en Rust, interfaces SDR / DAB+ DRM / LRPT
+8278b57	ajout	Android : décodeurs AAC compilés pour arm64 et x86_64 (FAAD2 pour le DAB+, libxaac pour le DRM)
+8224c7b	ajout	Android : moteur construit sans cpal (Oboe est en C++), le son passe par notre AAudio
+d25aa3a	ajout	App : couche native entièrement en Rust, plus de C++
+80e2371	ajout	Moteur : couche service pour l'app (sources, fil DSP, spectre d'affichage, son, état, réglages persistés, JSON des décodeurs)
+69fe98a	ajout	Moteur : ouverture RTL-SDR par descripteur USB Android, RingSink pour une sortie son pilotée de l'extérieur (AAudio)
+85e9097	ajout	Source SpyServer (Airspy R2/Mini/HF+, RTL-SDR en réseau) avec le spectre du serveur
+409e31b	entretien	Clippy : test stéréo
+23cde46	entretien	Clippy : constantes TAU dans les tests FT8
+a095de2	ajout	DRM : écoute en direct (mode drm), poursuite temporelle, texte, masquage des pertes
+1d475c9	ajout	DRM : décodage multiniveau générique 4/16/64-QAM avec une itération, SDC en 16-QAM
+1b7cd4f	ajout	DRM, étape 4 : audio xHE-AAC via libxaac (Apache-2.0)
+91ecc8e	ajout	DRM, étape 3 : MSC (trames logiques, désentrelacement des cellules sur 5 trames, décodage multiniveau 16-QAM)
+e60f927	ajout	DRM, étape 2 : SDC en 4-QAM (multiplex, noms des services, codec audio)
+d200b56	entretien	DRM : clippy
+e5331b6	ajout	DRM, étape 1 : synchro OFDM (mode, temps, fréquence, trame), estimation du canal par les pilotes, FAC
+17b522c	ajout	KiwiSDR : la CLI annonce la réception
+aada245	correction	KiwiSDR : serveurs qui refusent les applications signalés clairement (too_busy=0), AGC du serveur par défaut, motif de fermeture WebSocket, outil kiwi_msgs
+906f667	ajout	KiwiSDR : waterfall du serveur (flux W/F) sur toute la bande 0-30 MHz ou un zoom, en dBm, indépendant des 12 kHz écoutés
+500a915	ajout	Source KiwiSDR : IQ 12 kHz par WebSocket (client WebSocket minimal), accord, gain/AGC du serveur, CLI --kiwi
+1b9ff26	ajout	CLI : images dans ~/Images/LittleSDR et enregistrements dans ~/Musique/LittleSDR (dossiers XDG), --out pour un autre dossier
+fbd29cb	ajout	Source fichier : --center pour les enregistrements qui ne disent pas leur fréquence
+675d473	ajout	Source fichier WAV IQ : relecture en temps réel comme un récepteur
+4bc8399	entretien	Enregistreur : doc
+f21e110	ajout	Enregistreur IQ : largeur au choix, « focus » (ce que le mode démodule, fichier léger) ou toute la bande
+8daa9ab	ajout	Enregistreur : son (48 kHz, stéréo/mono) ou IQ de toute la bande (ou d'une tranche) en WAV
+51cbb49	ajout	FT8 : tout débit d'échantillonnage (rééchantillonnage fractionnaire), outil ft8_file pour rejouer un enregistrement IQ
+2d540b1	entretien	CLI : cw, sstv, ft8 et ft4 dans la liste des commandes
+01e839b	entretien	FT8 : nettoyage clippy
+81c1935	ajout	FT8 / FT4 : décodeur en Rust (LDPC 174,91, CRC-14, messages 77 bits)
+8c95427	ajout	Exemple sstv_file : décode les images SSTV d'un enregistrement WAV
+99965e7	ajout	SSTV : décodeur analogique (Martin, Scottie, Robot, PD) porté du C++ de l'app
+7587796	ajout	CW : skimmer morse sur tout le segment CW de la bande + fréquence écoutée
+07a9bb0	ajout	RDS : nom de station, RadioText, type de programme, PI
+409df32	ajout	DAB+ : texte du programme (titre, artiste) et diaporama (logos, pochettes)
+e031485	ajout	DAB : fenêtre FFT calée sur le premier écho fort (réseaux monofréquence), option de détection cohérente
+f5a8e97	ajout	DAB : service trouvé aussi par un mot de son nom
+cab17b2	correction	DAB : correction grossière de fréquence bornée, détection des faux accrochages par le FIC
+0907504	ajout	DAB+ : OFDM mode I, FIC, MSC, super-trames, HE-AAC via FAAD2 ; mode dab en direct
+8ab8628	ajout	LRPT en direct : mode lrpt du moteur, progression, images enregistrées à la sortie
+eee0d73	ajout	LRPT Meteor-M : démodulateur QPSK/OQPSK, Viterbi, Reed-Solomon, paquets, images MSU-MR en PNG
+9ca8749	ajout	RTTY : polarité trouvée automatiquement (deux décodeurs en parallèle), outil de décodage d'un fichier IQ
+c72ce05	ajout	Décodeur RTTY : tout débit et shift, ITA2/US, suivi du désaccord, squelch
+62efa82	ajout	S-mètre (signal, bruit, SNR) et détection de saturation de l'ADC
+7f31384	ajout	CLI : confirmation de chaque commande, statistiques seulement avec --verbose
+9b40e63	ajout	Bias-tee (--bias-tee, bt on|off), coupé à la sortie même sur Ctrl+C
+aef50de	ajout	AM, USB, LSB, CW : bande passante et pitch en direct, accord par fréquence absolue, direct sampling
+bb10b77	ajout	Stéréo FM, noise blanker, chaîne de filtres audio commutables
+4e9af8e	ajout	Moteur LittleSDR en Rust : RTL-SDR, WFM/NFM, changement de taux à chaud

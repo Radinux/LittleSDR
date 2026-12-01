@@ -563,8 +563,10 @@ private fun EngineSection(e: app.littlesdr.engine.EngineInfo) {
         ListItem(
             headlineContent = { Text("Version ${e.version.ifBlank { "?" }}") },
             supportingContent = {
+                // "ajouts.corrections": the features added to the engine, then the fixes
+                val (adds, fixes) = e.version.trimEnd('+').split('.').let { it.getOrNull(0) to it.getOrNull(1) }
                 Text(
-                    "Le nombre d'ajouts faits au moteur" +
+                    (if (adds != null && fixes != null) "$adds ajouts de fonctionnalités, $fixes corrections" else "Version du moteur") +
                         (if (e.version.endsWith("+")) ", plus des changements pas encore enregistrés" else "") +
                         (if (e.commit.isNotBlank()) " · commit ${e.commit}" else ""),
                 )
