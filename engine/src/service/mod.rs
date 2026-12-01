@@ -491,7 +491,7 @@ impl Service {
         let rate = if rate > 0.0 { rate } else { i.settings.rate(&i.kind) };
         let fixed = i.kind == "Fichier IQ";
         if !fixed && rate > 0.0 && needs_retune(freq, i.center, rate, mode) {
-            i.center = plan_center(freq, rate, mode);
+            i.center = page_center(freq, i.freq, i.center, rate, mode);
             if let Some(r) = &i.running {
                 let _ = r.src.ctl.send(SourceCtl::Center(i.center as u64));
             }
@@ -502,7 +502,9 @@ impl Service {
         // The server's spectrum follows a frequency that leaves it
         if let (Some((c, span)), Some(w)) = (self.shared.wide_frame(), self.shared.wide_ctl.lock().unwrap().clone()) {
             if (freq - c).abs() > span * 0.48 {
-                w.set_view(freq, span);
+                // Stepping along: the next page, the frequency near its near side; a jump: centred
+                let ahead = if (freq - i.freq).abs() < span * 0.25 { (freq - c).signum() * span * 0.4 } else { 0.0 };
+                w.set_view(freq + ahead, span);
             }
         }
         i.freq = freq;
@@ -944,6 +946,19 @@ pub fn plan_center(freq: f64, rate: f64, mode: Mode) -> f64 {
     }
 }
 
+/// Hardware centre once the frequency leaves the band. Stepping along it (joystick, wheel),
+/// the band turns a page: the frequency comes in near the side it left by, the rest of the new
+/// band ahead of it. A jump (typed frequency, preset, memory) is centred as usual.
+pub fn page_center(freq: f64, prev: f64, center: f64, rate: f64, mode: Mode) -> f64 {
+    let d = freq - center;
+    let edge = rate * 0.45 - mode.half_band();
+    if mode.fills_band() || d.abs() <= edge || (freq - prev).abs() > rate * 0.25 {
+        return plan_center(freq, rate, mode);
+    }
+    let back = (edge - rate * 0.05).max(0.0);
+    freq + d.signum() * back
+}
+
 /// The channel must fit in the clean part of the band, clear of the DC spike
 pub fn needs_retune(freq: f64, center: f64, rate: f64, mode: Mode) -> bool {
     let d = (freq - center).abs();
@@ -958,6 +973,29 @@ pub fn needs_retune(freq: f64, center: f64, rate: f64, mode: Mode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stepping past the band's edge turns a page (the frequency near the side it came in by);
+    /// a jump is centred
+    #[test]
+    fn band_pages() {
+        let (rate, m) = (192_000.0, Mode::Am);
+        let edge = rate * 0.45 - m.half_band();
+        // Up by one 5 kHz step past the upper edge
+        let f = 7_000_000.0 + edge + 1_000.0;
+        let c = page_center(f, f - 5_000.0, 7_000_000.0, rate, m);
+        assert!(c > f && !needs_retune(f, c, rate, m), "centre {c} for {f}");
+        assert!((c - f) > rate * 0.3, "the frequency near the lower side of the new band");
+        // Down
+        let f = 7_000_000.0 - edge - 1_000.0;
+        let c = page_center(f, f + 5_000.0, 7_000_000.0, rate, m);
+        assert!(c < f && (f - c) > rate * 0.3 && !needs_retune(f, c, rate, m));
+        // A jump: centred as before
+        assert_eq!(page_center(9_000_000.0, 7_000_000.0, 7_000_000.0, rate, m), plan_center(9_000_000.0, rate, m));
+        // Wide receiver: clear of the DC spike too
+        let (rate, f) = (2.4e6, 100e6 + 2.4e6 * 0.45);
+        let c = page_center(f, f - 100e3, 100e6, rate, Mode::Wfm);
+        assert!(!needs_retune(f, c, rate, Mode::Wfm));
+    }
 
     /// The whole service on a recorded IQ file: start, tune, state, sound, display, stop
     #[test]

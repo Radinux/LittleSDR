@@ -988,17 +988,29 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var lastVfoHz = Double.NaN
+
     private fun followVfo() {
         val v = _view.value
         val s = state.value
+        // Told by the frequency itself, not the offset: the offset also jumps when the
+        // receiver's band turns a page
+        val moved = if (lastVfoHz.isNaN()) 0.0 else s.vfoFrequency - lastVfoHz
+        lastVfoHz = s.vfoFrequency
         if (v.bandwidth <= 0) return
         val margin = v.bandwidth * 0.05
         val lo = v.offset - v.bandwidth / 2 + margin
         val hi = v.offset + v.bandwidth / 2 - margin
-        // Minimal pan: the view scrolls with the VFO instead of jumping past it
+        if (s.vfoOffset in lo..hi) return
         when {
+            // A jump (typed frequency, preset, memory): centred on it
+            kotlin.math.abs(moved) > v.bandwidth / 2 -> setView(v.bandwidth, s.vfoOffset)
+            // Stepping up / down past the edge: the next page, the VFO at its near side
+            moved > 0 -> setView(v.bandwidth, s.vfoOffset + v.bandwidth / 2 - margin)
+            moved < 0 -> setView(v.bandwidth, s.vfoOffset - v.bandwidth / 2 + margin)
+            // The view or the band moved under a still VFO: just bring it back in
             s.vfoOffset < lo -> setView(v.bandwidth, s.vfoOffset + v.bandwidth / 2 - margin)
-            s.vfoOffset > hi -> setView(v.bandwidth, s.vfoOffset - v.bandwidth / 2 + margin)
+            else -> setView(v.bandwidth, s.vfoOffset - v.bandwidth / 2 + margin)
         }
     }
 
