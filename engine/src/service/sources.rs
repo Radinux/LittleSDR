@@ -7,7 +7,7 @@
 use crate::source::{self, Source};
 use serde_json::{json, Value};
 
-pub const SOURCES: [&str; 11] = ["RTL-SDR", "Airspy", "Airspy HF+", "HackRF", "SDRplay", "SoapySDR", "RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Fichier IQ"];
+pub const SOURCES: [&str; 13] = ["RTL-SDR", "Airspy", "Airspy HF+", "HackRF", "SDRplay", "PlutoSDR", "SoapySDR", "Hermes", "RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Fichier IQ"];
 
 /// Sources this platform can use: no SoapySDR on Android (no build of it for the phone)
 pub fn available() -> impl Iterator<Item = &'static str> {
@@ -71,6 +71,15 @@ pub struct SourceSettings {
     /// SDR++ server (host:port) and the sample type asked of it (0 int8, 1 int16, 2 float)
     pub sdrpp_host: String,
     pub sdrpp_type: u8,
+    /// HPSDR protocol 1 board (Hermes-Lite 2…): address, empty = found on the local network
+    pub hermes_host: String,
+    pub hermes_rate: f64,
+    pub hermes_gain: f32,
+    /// PlutoSDR (iiod): address, empty = 192.168.2.1 (USB)
+    pub pluto_host: String,
+    pub pluto_rate: f64,
+    pub pluto_gain: f32,
+    pub pluto_agc: bool,
 }
 
 impl Default for SourceSettings {
@@ -109,6 +118,13 @@ impl Default for SourceSettings {
             soapy_agc: true,
             sdrpp_host: String::new(),
             sdrpp_type: 0,
+            hermes_host: String::new(),
+            hermes_rate: 192e3,
+            hermes_gain: 20.0,
+            pluto_host: String::new(),
+            pluto_rate: 2.4e6,
+            pluto_gain: 40.0,
+            pluto_agc: true,
         }
     }
 }
@@ -127,6 +143,8 @@ impl SourceSettings {
             "hackrf_rate": self.hackrf_rate, "hackrf_gain": self.hackrf_gain, "hackrf_amp": self.hackrf_amp,
             "soapy_args": self.soapy_args, "soapy_rate": self.soapy_rate, "soapy_gain": self.soapy_gain, "soapy_agc": self.soapy_agc,
             "sdrpp_host": self.sdrpp_host, "sdrpp_type": self.sdrpp_type,
+            "hermes_host": self.hermes_host, "hermes_rate": self.hermes_rate, "hermes_gain": self.hermes_gain,
+            "pluto_host": self.pluto_host, "pluto_rate": self.pluto_rate, "pluto_gain": self.pluto_gain, "pluto_agc": self.pluto_agc,
         })
     }
 
@@ -169,6 +187,13 @@ impl SourceSettings {
             soapy_agc: b("soapy_agc", d.soapy_agc),
             sdrpp_host: s("sdrpp_host", ""),
             sdrpp_type: (f("sdrpp_type", 0.0) as u8).min(2),
+            hermes_host: s("hermes_host", ""),
+            hermes_rate: f("hermes_rate", d.hermes_rate),
+            hermes_gain: f("hermes_gain", d.hermes_gain as f64) as f32,
+            pluto_host: s("pluto_host", ""),
+            pluto_rate: f("pluto_rate", d.pluto_rate),
+            pluto_gain: f("pluto_gain", d.pluto_gain as f64) as f32,
+            pluto_agc: b("pluto_agc", d.pluto_agc),
         }
     }
 
@@ -184,6 +209,8 @@ impl SourceSettings {
             "SDRplay" => self.sdrplay_rate,
             "HackRF" => self.hackrf_rate,
             "SoapySDR" => self.soapy_rate,
+            "Hermes" => self.hermes_rate,
+            "PlutoSDR" => self.pluto_rate,
             // SDR++: the server's own rate
             _ => 0.0,
         }
@@ -200,6 +227,8 @@ impl SourceSettings {
             "SDRplay" if !self.sdrplay_agc => Some(self.sdrplay_gain),
             "HackRF" => Some(self.hackrf_gain),
             "SoapySDR" if !self.soapy_agc => Some(self.soapy_gain),
+            "Hermes" => Some(self.hermes_gain),
+            "PlutoSDR" if !self.pluto_agc => Some(self.pluto_gain),
             _ => None,
         }
     }
@@ -320,6 +349,19 @@ pub fn menu(kind: &str, s: &SourceSettings, i: &SourceInfo, usb_present: bool) -
             w.push(text("sdrpp_host", "Serveur SDR++ (hôte:port, 5259 par défaut)", "host", &s.sdrpp_host));
             w.push(combo("sdrpp_type", "Format des échantillons", "format", s.sdrpp_type as usize, source::sdrpp::SAMPLE_TYPES.iter().map(|t| t.to_string()).collect()));
             w.push(info("Le récepteur, son débit et son gain se règlent sur le serveur (sdrpp --server)."));
+        }
+        "Hermes" => {
+            w.push(text("hermes_host", "Adresse (vide : recherche sur le réseau local)", "host", &s.hermes_host));
+            w.push(combo("hermes_rate", "Débit", "rate", nearest(&source::hermes::RATES, s.hermes_rate), source::hermes::RATES.iter().map(|&r| rate_label(r)).collect()));
+            w.push(slider("hermes_gain", "Gain (LNA du Hermes-Lite ; en dessous de 0 : atténuateur)", "gain", s.hermes_gain, source::hermes::GAIN_MIN, source::hermes::GAIN_MAX, 1.0, "%.0f dB", false));
+            w.push(info("Récepteurs OpenHPSDR protocole 1 : Hermes-Lite 2, Hermes, Angelia, Orion, Red Pitaya."));
+        }
+        "PlutoSDR" => {
+            w.push(text("pluto_host", "Adresse (vide : 192.168.2.1, branché en USB)", "host", &s.pluto_host));
+            w.push(combo("pluto_rate", "Débit", "rate", nearest(&source::pluto::RATES, s.pluto_rate), source::pluto::RATES.iter().map(|&r| rate_label(r)).collect()));
+            w.push(check("pluto_agc", "AGC", "agc", s.pluto_agc));
+            w.push(slider("pluto_gain", "Gain", "gain", s.pluto_gain, 0.0, source::pluto::GAIN_MAX, 1.0, "%.0f dB", s.pluto_agc));
+            w.push(info("Par le réseau (iiod) : en USB, le Pluto se présente en carte réseau (192.168.2.1) ; Pluto+ ou adaptateur Ethernet : son adresse."));
         }
         "RTL-TCP" => {
             w.push(text("tcp_host", "Serveur (hôte:port)", "host", &s.tcp_host));
@@ -459,6 +501,34 @@ pub fn apply(kind: &str, s: &mut SourceSettings, i: &SourceInfo, id: &str, b: bo
             s.sdrpp_host = text_v.trim().to_string();
             Change::Restart
         }
+        "hermes_host" => {
+            s.hermes_host = text_v.trim().to_string();
+            Change::Restart
+        }
+        "hermes_rate" => {
+            s.hermes_rate = source::hermes::RATES[(idx.max(0) as usize).min(source::hermes::RATES.len() - 1)];
+            Change::Rate(s.hermes_rate)
+        }
+        "hermes_gain" => {
+            s.hermes_gain = f.round().clamp(source::hermes::GAIN_MIN, source::hermes::GAIN_MAX);
+            Change::Gain(s.gain(kind))
+        }
+        "pluto_host" => {
+            s.pluto_host = text_v.trim().to_string();
+            Change::Restart
+        }
+        "pluto_rate" => {
+            s.pluto_rate = source::pluto::RATES[(idx.max(0) as usize).min(source::pluto::RATES.len() - 1)];
+            Change::Rate(s.pluto_rate)
+        }
+        "pluto_agc" => {
+            s.pluto_agc = b;
+            Change::Gain(s.gain(kind))
+        }
+        "pluto_gain" => {
+            s.pluto_gain = f.round().clamp(0.0, source::pluto::GAIN_MAX);
+            Change::Gain(s.gain(kind))
+        }
         "sdrpp_type" => {
             s.sdrpp_type = idx.clamp(0, 2) as u8;
             Change::Restart
@@ -563,6 +633,16 @@ pub fn open(kind: &str, s: &SourceSettings, usb_fd: Option<i32>) -> Result<(Box<
             h.sdrpp = Some(sp.status.clone());
             Box::new(sp)
         }
+        "Hermes" => {
+            let hm = source::hermes::Hermes { host: s.hermes_host.clone(), status: Default::default() };
+            h.hermes = Some(hm.status.clone());
+            Box::new(hm)
+        }
+        "PlutoSDR" => {
+            let p = source::pluto::Pluto { host: s.pluto_host.clone(), status: Default::default() };
+            h.pluto = Some(p.status.clone());
+            Box::new(p)
+        }
         "RTL-TCP" => {
             if s.tcp_host.is_empty() {
                 return Err("indiquez le serveur rtl_tcp".into());
@@ -609,6 +689,8 @@ pub struct Handles {
     pub file: Option<(std::sync::Arc<source::wavfile::WavState>, source::wavfile::WavInfo)>,
     pub soapy: Option<std::sync::Arc<std::sync::Mutex<source::soapy::SoapyStatus>>>,
     pub sdrpp: Option<std::sync::Arc<std::sync::Mutex<source::sdrpp::SdrppStatus>>>,
+    pub hermes: Option<std::sync::Arc<std::sync::Mutex<source::hermes::HermesStatus>>>,
+    pub pluto: Option<std::sync::Arc<std::sync::Mutex<source::pluto::PlutoStatus>>>,
     /// KiwiSDR: the server's own waterfall (whole HF band or a zoom), for the display
     pub kiwi_wf: Option<std::sync::Arc<source::kiwisdr::KiwiWaterfall>>,
 }
@@ -640,6 +722,12 @@ impl Handles {
         }
         if let Some(sp) = &self.sdrpp {
             i.status = sp.lock().unwrap().message.clone();
+        }
+        if let Some(st) = &self.hermes {
+            i.status = st.lock().unwrap().message.clone();
+        }
+        if let Some(st) = &self.pluto {
+            i.status = st.lock().unwrap().message.clone();
         }
         if let Some((st, inf)) = &self.file {
             i.file_pos = st.pos.load(std::sync::atomic::Ordering::Relaxed) as f64 / inf.rate;

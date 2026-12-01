@@ -1,10 +1,14 @@
 //! Opens a receiver as the app would and reports what happens (driver missing, no device...)
-//! Usage: source_probe "Airspy" | "Airspy HF+" | "SDRplay" | "RTL-SDR"
+//! Usage: source_probe "Airspy" | "Airspy HF+" | "SDRplay" | "RTL-SDR" | "Hermes" [addr] | "PlutoSDR" [addr]
 use littlesdr::service::sources::{open, SourceSettings};
 use littlesdr::source::{self, SourceConfig};
 fn main() {
     let kind = std::env::args().nth(1).unwrap_or("SDRplay".into());
-    let s = SourceSettings::default();
+    let mut s = SourceSettings::default();
+    if let Some(a) = std::env::args().nth(2) {
+        s.hermes_host = a.clone();
+        s.pluto_host = a;
+    }
     let (src, _h) = match open(&kind, &s, None) {
         Ok(x) => x,
         Err(e) => return println!("{kind}: ouverture refusée : {e}"),

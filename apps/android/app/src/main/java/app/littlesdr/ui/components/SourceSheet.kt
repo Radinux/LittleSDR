@@ -157,7 +157,7 @@ fun SourcePanel(
     }
 }
 
-private val NETWORK_SOURCES = setOf("RTL-TCP", "SpyServer", "SDR++", "KiwiSDR")
+private val NETWORK_SOURCES = setOf("RTL-TCP", "SpyServer", "SDR++", "KiwiSDR", "Hermes", "PlutoSDR")
 
 /** Material 3 rendering of an SDR++ SmGui menu. Consecutive "same line" widgets share a row. */
 @Composable

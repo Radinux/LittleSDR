@@ -7,6 +7,8 @@ use std::thread::JoinHandle;
 
 pub mod airspy;
 pub mod hackrf;
+pub mod hermes;
+pub mod pluto;
 pub mod sdrpp;
 pub mod soapy;
 pub mod kiwisdr;
