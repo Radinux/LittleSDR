@@ -227,6 +227,8 @@ json_get!(Java_app_littlesdr_engine_NativeBridge_ft8Json, ft8_json);
 json_set!(Java_app_littlesdr_engine_NativeBridge_ft8Set, ft8_set);
 json_get!(Java_app_littlesdr_engine_NativeBridge_cwJson, cw_json);
 json_set!(Java_app_littlesdr_engine_NativeBridge_cwSet, cw_set);
+json_set!(Java_app_littlesdr_engine_NativeBridge_rttySet, rtty_set);
+json_get!(Java_app_littlesdr_engine_NativeBridge_rttyJson, rtty_json);
 json_get!(Java_app_littlesdr_engine_NativeBridge_recJson, rec_json);
 json_set!(Java_app_littlesdr_engine_NativeBridge_recSet, rec_set);
 json_get!(Java_app_littlesdr_engine_NativeBridge_sstvJson, sstv_json);

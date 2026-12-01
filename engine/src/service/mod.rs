@@ -105,6 +105,8 @@ struct Inner {
     /// A remote receiver's position (KiwiSDR, SpyServer), told by the app: distances (FT8,
     /// ADS-B) are measured from the antenna, not from the operator. Not saved.
     remote_pos: Option<(f64, f64)>,
+    /// RTTY text decoded so far (the app shows the end of it)
+    rtty_text: String,
 }
 
 pub struct Service {
@@ -200,6 +202,7 @@ impl Service {
                     last_save: Instant::now(),
                     view: (0.0, 0.0),
                     remote_pos: None,
+                    rtty_text: String::new(),
                 }),
                 shared,
                 audio,
@@ -749,6 +752,41 @@ impl Service {
 
     pub fn with_engine<T>(&self, f: impl FnOnce(&mut Engine) -> T) -> T {
         f(&mut self.shared.engine.lock().unwrap())
+    }
+
+    /// RTTY decoder: "enabled" (0/1), "clear" (the text), else a decoder setting: shift, baud,
+    /// center (audio Hz), rev (-1 auto, 0 normal, 1 reversed), ita2, sql
+    pub fn rtty_set(&self, key: &str, v: f64) {
+        let mut i = self.inner.lock().unwrap();
+        match key {
+            "clear" => i.rtty_text.clear(),
+            "enabled" => self.with_engine(|e| e.control(&EngineCtl::Rtty(v != 0.0))),
+            _ => self.with_engine(|e| e.control(&EngineCtl::RttyParam(key.into(), v))),
+        }
+    }
+
+    /// RTTY state, with the text decoded since the start (its last 4000 characters)
+    pub fn rtty_json(&self) -> String {
+        let mut i = self.inner.lock().unwrap();
+        let mut e = self.shared.engine.lock().unwrap();
+        let mode = e.mode();
+        let Some(r) = e.rtty.as_mut() else {
+            return json!({"enabled": false, "text": i.rtty_text, "mode": format!("{mode:?}")}).to_string();
+        };
+        let t = r.take_text();
+        i.rtty_text.push_str(&t);
+        let n = i.rtty_text.chars().count();
+        if n > 4000 {
+            i.rtty_text = i.rtty_text.chars().skip(n - 4000).collect();
+        }
+        json!({
+            "enabled": true, "text": i.rtty_text, "mode": format!("{mode:?}"),
+            "baud": r.baud, "shift": r.shift, "center": r.center,
+            "polarity": match r.polarity { crate::rtty::Polarity::Auto => -1, crate::rtty::Polarity::Normal => 0, _ => 1 },
+            "reversed": r.decoding() == crate::rtty::Polarity::Reversed,
+            "ita2": r.ita2, "squelch": r.squelch, "open": r.open(), "tones": r.tones(),
+        })
+        .to_string()
     }
 
     pub fn ft8_json(&self) -> String {

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.VolumeMute
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.LinearScale
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Radio
@@ -174,7 +175,7 @@ private fun LabeledSlider(
 }
 
 /** Tabs of the control panel (top cap of the right "pill"). */
-enum class ControlTab(val label: String) { Source("Récepteur"), Radio("Radio"), Audio("Audio"), Bands("Bandes"), Memories("Mémoires"), Morse("Morse"), Sstv("SSTV"), Record("Enregistrer") }
+enum class ControlTab(val label: String) { Source("Récepteur"), Radio("Radio"), Audio("Audio"), Bands("Bandes"), Memories("Mémoires"), Morse("Morse"), Rtty("RTTY"), Sstv("SSTV"), Record("Enregistrer") }
 
 /**
  * Scrollable tab carousel: swipe sideways, edges fade out and tabs shrink as they approach them,
@@ -225,6 +226,7 @@ fun ControlTabBar(selected: ControlTab, onSelect: (ControlTab) -> Unit, modifier
                 ControlTab.Bands -> Icons.Default.Waves
                 ControlTab.Memories -> Icons.Default.Bookmarks
                 ControlTab.Morse -> Icons.Default.LinearScale
+                ControlTab.Rtty -> Icons.Default.Keyboard
                 ControlTab.Sstv -> Icons.Default.Image
                 ControlTab.Record -> Icons.Default.FiberManualRecord
             }

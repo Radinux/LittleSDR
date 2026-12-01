@@ -10,6 +10,7 @@ import app.littlesdr.engine.VorStations
 import app.littlesdr.ui.components.VorCompass
 import app.littlesdr.ui.components.VorPanel
 import app.littlesdr.ui.components.FmRadioScreen
+import app.littlesdr.ui.components.RttyTab
 import app.littlesdr.ui.theme.pillBorder
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.heightIn
@@ -490,6 +491,10 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                                     cw = cw, mode = controls.mode,
                                     onEnable = { vm.setCwEnabled(it) }, onWatch = vm::watchCw, onTune = vm::tuneCw,
                                 )
+                                ControlTab.Rtty -> {
+                                    val rtty by vm.rtty.collectAsStateWithLifecycle()
+                                    RttyTab(rtty = rtty, onSet = { k, v -> vm.setRtty(k, v) }, onWatch = vm::watchRtty)
+                                }
                                 ControlTab.Sstv -> SstvTab(
                                     sstv = sstv, image = sstvImage, gallery = sstvGallery,
                                     onEnable = { vm.setSstvEnabled(it) },

@@ -276,6 +276,11 @@ object Engine {
     }
 
     suspend fun rds(): RdsInfo = call { RdsInfo.parse(NativeBridge.rdsJson()) }
+    suspend fun rtty(): RttyState = call { RttyState.parse(NativeBridge.rttyJson()) }
+    suspend fun rttySet(key: String, value: Double): RttyState = call {
+        NativeBridge.rttySet(key, value)
+        RttyState.parse(NativeBridge.rttyJson())
+    }
     suspend fun info(): EngineInfo = call { EngineInfo.parse(NativeBridge.engineInfo()) }
     /** FM broadcast stations standing out in the band shown (Hz) */
     suspend fun fmStations(): List<Double> = call { NativeBridge.fmStations().let { a -> (0 until a.size / 2).map { a[2 * it] } } }

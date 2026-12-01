@@ -47,6 +47,7 @@ import app.littlesdr.engine.RdsInfo
 import app.littlesdr.engine.NativeBridge
 import app.littlesdr.engine.Mode
 import app.littlesdr.engine.RadioState
+import app.littlesdr.engine.RttyState
 import app.littlesdr.engine.SmAction
 import app.littlesdr.engine.SmWidget
 import app.littlesdr.service.RadioService
@@ -1278,6 +1279,36 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private val _cw = MutableStateFlow(CwState())
     val cw: StateFlow<CwState> = _cw.asStateFlow()
     private var cwPoller: Job? = null
+
+    // ---- RTTY decoder (settings remembered, sent again each time it is switched on)
+    private val _rtty = MutableStateFlow(RttyState())
+    val rtty: StateFlow<RttyState> = _rtty.asStateFlow()
+    private var rttyPoller: Job? = null
+    private val rttyPrefs = app.getSharedPreferences("rtty", android.content.Context.MODE_PRIVATE)
+
+    fun watchRtty(open: Boolean) {
+        rttyPoller?.cancel()
+        if (!open) return
+        rttyPoller = viewModelScope.launch {
+            while (isActive) {
+                if (Engine.ready.value) _rtty.value = Engine.rtty()
+                delay(if (_rtty.value.enabled) 400 else 1500)
+            }
+        }
+    }
+
+    /** "enabled", "clear", or a setting (baud, shift, center, rev, ita2, sql) */
+    fun setRtty(key: String, value: Double) = viewModelScope.launch {
+        if (!Engine.ready.value) return@launch
+        if (key == "enabled" && value != 0.0) {
+            for (k in listOf("baud", "shift", "center", "rev", "ita2", "sql")) {
+                if (rttyPrefs.contains(k)) Engine.rttySet(k, Double.fromBits(rttyPrefs.getLong(k, 0L)))
+            }
+        } else if (key != "enabled" && key != "clear") {
+            rttyPrefs.edit().putLong(key, value.toRawBits()).apply()
+        }
+        _rtty.value = Engine.rttySet(key, value)
+    }
 
     fun watchCw(open: Boolean) {
         cwPoller?.cancel()

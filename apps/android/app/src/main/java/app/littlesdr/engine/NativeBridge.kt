@@ -55,6 +55,9 @@ object NativeBridge {
     @JvmStatic external fun sstvImage(which: Int): IntArray
     @JvmStatic external fun ctyLatLon(calls: Array<String>): DoubleArray
     @JvmStatic external fun rdsJson(): String
+    /** RTTY: "enabled", "clear", shift, baud, center, rev (-1/0/1), ita2, sql */
+    @JvmStatic external fun rttySet(key: String, value: Double)
+    @JvmStatic external fun rttyJson(): String
     /** The engine's version and abilities (EngineInfo), before init too */
     @JvmStatic external fun engineInfo(): String
     /** FM stations in the band shown: frequency, level, frequency, level… */

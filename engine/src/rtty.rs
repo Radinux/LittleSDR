@@ -321,6 +321,16 @@ impl Rtty {
         )
     }
 
+    /// The squelch lets the text through (always when it is off)
+    pub fn open(&self) -> bool {
+        !self.squelch || self.framers[self.active].open
+    }
+
+    /// Share of the 300-3000 Hz power on the two tones (~1 on RTTY, ~0.1 on noise)
+    pub fn tones(&self) -> f32 {
+        self.in_band
+    }
+
     pub fn take_text(&mut self) -> String {
         let a = self.active;
         self.framers[1 - a].text.clear();
