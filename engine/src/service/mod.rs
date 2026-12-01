@@ -543,17 +543,18 @@ impl Service {
     }
 
     /// What the UI polls: [vfo, centre, span, vfo offset, channel width, level dB, mode,
-    /// playing, squelch on, squelch level, volume]
-    pub fn state(&self) -> [f64; 11] {
+    /// playing, squelch on, squelch level, volume, server spectrum (1: the frame is a server's,
+    /// whose zoom changes the span)]
+    pub fn state(&self) -> [f64; 12] {
         let i = self.inner.lock().unwrap();
         let rate = f64::from_bits(self.shared.rate.load(Ordering::Relaxed));
         let span = if rate > 0.0 { rate } else { i.settings.rate(&i.kind) };
         let center = if i.running.is_some() && rate > 0.0 { f64::from_bits(self.shared.center.load(Ordering::Relaxed)) } else { i.center };
         // The display's frame: the server's spectrum when it sends one (KiwiSDR, whole HF band
         // or a zoom on it), else the received band
-        let (center, span) = match self.shared.wide_frame() {
-            Some((c, s)) if i.running.is_some() => (c, s),
-            _ => (center, span),
+        let (center, span, wide) = match self.shared.wide_frame() {
+            Some((c, s)) if i.running.is_some() => (c, s, 1.0),
+            _ => (center, span, 0.0),
         };
         let (lo, hi, bw) = {
             let e = self.shared.engine.lock().unwrap();
@@ -563,7 +564,7 @@ impl Service {
         let off = i.freq - center;
         let level = self.shared.hist.lock().unwrap().level(span, off + lo, off + hi) as f64;
         let (sq_on, sq) = *self.shared.squelch.lock().unwrap();
-        [i.freq, center, span, off, bw, level, i.mode_idx as f64, i.running.as_ref().is_some_and(|r| !r.src.thread.is_finished()) as u8 as f64, sq_on as u8 as f64, sq as f64, i.volume as f64]
+        [i.freq, center, span, off, bw, level, i.mode_idx as f64, i.running.as_ref().is_some_and(|r| !r.src.thread.is_finished()) as u8 as f64, sq_on as u8 as f64, sq as f64, i.volume as f64, wide]
     }
 
     // ------------------------------------------------------------------ demodulator

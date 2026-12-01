@@ -268,12 +268,29 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     // After _space (initialised above): the default view again on a new sample rate (source or
     // rate change), a new space, and in DRM / LRPT a new band or centre: the full span, or just
     // the band that matters
+    // A server spectrum that only changed its zoom or place (KiwiSDR, SpyServer answering a
+    // pinch or a retune) keeps the view on the same frequencies: else each zoom step would
+    // snap back to the server's whole new span.
     init {
         viewModelScope.launch {
+            var prev: Pair<RadioState, Any?>? = null
             combine(Engine.state, _space) { st, sp ->
                 val band = focusBand(sp, st.vfoFrequency)
                 if (band == null) listOf(sp, st.sampleRate) else listOf(sp, st.sampleRate, st.centerFrequency, band)
-            }.distinctUntilChanged().collect { if (state.value.sampleRate > 0) defaultView() }
+            }.distinctUntilChanged().collect { key ->
+                val s = state.value
+                val p = prev
+                val sameSpace = key.first()
+                prev = s to sameSpace
+                if (s.sampleRate <= 0) return@collect
+                if (p != null && p.second == sameSpace && p.first.serverSpectrum && s.serverSpectrum && p.first.sampleRate > 0 &&
+                    focusBand(_space.value, p.first.vfoFrequency) == focusBand(_space.value, s.vfoFrequency)
+                ) {
+                    val v = _view.value
+                    val abs = p.first.centerFrequency + v.offset
+                    setView(v.bandwidth, abs - s.centerFrequency)
+                } else defaultView()
+            }
         }
     }
 

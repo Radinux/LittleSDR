@@ -130,8 +130,8 @@ pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_tuneCenter(_: JNIE
 
 #[no_mangle]
 pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_state(env: JNIEnv, _: JClass) -> jdoubleArray {
-    let st = svc().map(|v| v.state()).unwrap_or([0.0; 11]);
-    let Ok(arr) = env.new_double_array(11) else { return std::ptr::null_mut() };
+    let st = svc().map(|v| v.state()).unwrap_or([0.0; 12]);
+    let Ok(arr) = env.new_double_array(12) else { return std::ptr::null_mut() };
     let _ = env.set_double_array_region(&arr, 0, &st);
     arr.into_raw()
 }

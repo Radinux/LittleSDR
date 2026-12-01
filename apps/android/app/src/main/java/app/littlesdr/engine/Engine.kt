@@ -85,6 +85,8 @@ data class RadioState(
     val squelchEnabled: Boolean = false,
     val squelchLevel: Float = -100f,
     val volume: Float = 1f,
+    /** The frame is a server's spectrum (KiwiSDR, SpyServer): its zoom changes the span */
+    val serverSpectrum: Boolean = false,
 )
 
 /**
@@ -186,6 +188,7 @@ object Engine {
             squelchEnabled = if (holdSq) cur.squelchEnabled else s[8] != 0.0,
             squelchLevel = if (holdSq) cur.squelchLevel else s[9].toFloat(),
             volume = s[10].toFloat(),
+            serverSpectrum = s.size > 11 && s[11] != 0.0,
         )
         // Rounded to 1 dB: avoids recomposing the meter for invisible changes
         _signalDb.value = kotlin.math.round(s[5].toFloat())

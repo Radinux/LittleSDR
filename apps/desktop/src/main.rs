@@ -529,7 +529,7 @@ impl App {
     }
 
     /// Zoom by `factor` (< 1: in) keeping the frequency `at` at the same place on screen
-    fn zoom(&mut self, factor: f64, at: f64, st: &[f64; 11]) {
+    fn zoom(&mut self, factor: f64, at: f64, st: &[f64; 12]) {
         let (center, rate) = (st[1], st[2].max(1.0));
         let (left, vb) = self.window(center, rate);
         let frac = ((at - left) / vb).clamp(0.0, 1.0);
@@ -543,7 +543,7 @@ impl App {
 
     /// New FFT lines -> waterfall rows over the visible window; the whole waterfall is redone
     /// from the history when the window changes (zoom stays sharp)
-    fn update_display(&mut self, width: usize, st: &[f64; 11]) {
+    fn update_display(&mut self, width: usize, st: &[f64; 12]) {
         let (center, rate) = (st[1], st[2].max(1.0));
         let (left, vb) = self.window(center, rate);
         let h = self.svc.history().lock().unwrap();
@@ -619,7 +619,7 @@ impl App {
 
     /// The whole window: rounded frame (full screen: edge to edge), notch, window buttons,
     /// the spectrum card with its band bar, the control panel and the spaces
-    fn draw_window(&mut self, ctx: &egui::Context, st: &[f64; 11]) {
+    fn draw_window(&mut self, ctx: &egui::Context, st: &[f64; 12]) {
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
@@ -684,7 +684,7 @@ impl App {
     }
 
     /// The notch at the top: RDS in FM, the station in DAB+ / DRM, else the frequency
-    fn notch(&self, ui: &mut egui::Ui, strip: Rect, st: &[f64; 11]) {
+    fn notch(&self, ui: &mut egui::Ui, strip: Rect, st: &[f64; 12]) {
         let mode = st[6] as usize;
         let ps = self.rds["ps"].as_str().unwrap_or("").trim().to_string();
         let rt = self.rds["rt"].as_str().unwrap_or("").trim().to_string();
@@ -745,7 +745,7 @@ impl App {
 
     /// The big card: spectrum + waterfall + band bar; the car radio display in DAB+, the
     /// picture in LRPT
-    fn top_card(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn top_card(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         match self.space {
             Space::Dab if self.dab_view == DabView::Car => {
                 ui.horizontal(|ui| {
@@ -778,7 +778,7 @@ impl App {
     }
 
     /// The control panel under the spectrum, by space
-    fn control_card(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn control_card(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         card(ui, SURFACE, |ui| {
             ui.set_min_size(ui.available_size());
             match self.space {
@@ -846,7 +846,7 @@ impl App {
     }
 
     /// SDR / DAB+ / DRM / LRPT in a vertical pill; the list fades out at its edges
-    fn spaces_pill(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn spaces_pill(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let rect = ui.max_rect();
         ui.painter().rect_filled(rect, 30.0, SURFACE);
         let inner = rect.shrink2(Vec2::new(10.0, 14.0));
@@ -887,7 +887,7 @@ impl App {
     }
 
     /// Changes the interface and the receiver mode with it
-    fn switch_space(&mut self, sp: Space, st: &[f64; 11]) {
+    fn switch_space(&mut self, sp: Space, st: &[f64; 12]) {
         if sp == self.space {
             return;
         }
@@ -902,7 +902,7 @@ impl App {
         }
     }
 
-    fn radio_tab(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn radio_tab(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let mode = st[6] as usize;
         ui.label(RichText::new("Volume").color(DIM));
         let mut vol = st[10] as f32;
@@ -962,7 +962,7 @@ impl App {
     }
 
     /// Everything measurable about the stream and the decoder
-    fn technical_tab(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn technical_tab(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let (bins, written, rows) = {
             let h = self.svc.history().lock().unwrap();
             (h.bins, h.written, h.rows)
@@ -1025,7 +1025,7 @@ impl App {
     }
 
     /// ➕ ➖ ⤢ and the width shown, at the left of the band bar
-    fn zoom_bar(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn zoom_bar(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         if pill(ui, false, "➕").on_hover_text("Zoomer (ou molette sur le spectre)").clicked() {
             self.zoom(0.5, st[0], st);
         }
@@ -1052,7 +1052,7 @@ impl App {
 
     // ------------------------------------------------------------------ spectrum
 
-    fn spectrum(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn spectrum(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let avail = ui.available_size();
         let width = avail.x.max(100.0) as usize;
         self.clamp_view(st[2]);
@@ -1166,7 +1166,7 @@ impl App {
     }
 
     /// Next / previous channel: among the multiplexes found once there are some
-    fn step_channel(&self, st: &[f64; 11], dir: i32) {
+    fn step_channel(&self, st: &[f64; 12], dir: i32) {
         let here = channel_at(st[0]);
         let pool: Vec<usize> = if self.found.is_empty() {
             (0..DAB_CHANNELS.len()).collect()
@@ -1233,7 +1233,7 @@ impl App {
         }
     }
 
-    fn start_scan(&mut self, st: &[f64; 11]) {
+    fn start_scan(&mut self, st: &[f64; 12]) {
         if self.scan.is_some() {
             self.scan = None;
             return;
@@ -1249,7 +1249,7 @@ impl App {
     }
 
     /// Keeps the list of multiplexes up to date while listening
-    fn learn_multiplex(&mut self, st: &[f64; 11]) {
+    fn learn_multiplex(&mut self, st: &[f64; 12]) {
         if self.scan.is_some() || st[6] as usize != DAB || !self.digital["synced"].as_bool().unwrap_or(false) {
             return;
         }
@@ -1285,7 +1285,7 @@ impl App {
     }
 
     /// The head unit: multiplex, signal, artwork, station, text, ⏮ ▶ ⏭
-    fn car_head(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn car_head(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let playing = st[7] != 0.0;
         let d = self.digital.clone();
         let station = d["playing"].as_str().unwrap_or("").to_string();
@@ -1372,7 +1372,7 @@ impl App {
     }
 
     /// Multiplex bar, search, station tiles
-    fn car_stations(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn car_stations(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         let playing = st[7] != 0.0;
         let station = self.digital["playing"].as_str().unwrap_or("").to_string();
         let here = channel_at(st[0]);
@@ -1497,7 +1497,7 @@ impl App {
     }
 
     /// Spectrum strip on top, the picture as it comes down below (newest lines kept in view)
-    fn lrpt_view(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn lrpt_view(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         card(ui, SURFACE, |ui| {
             ui.allocate_ui(Vec2::new(ui.available_width(), 200.0), |ui| self.spectrum(ui, st));
         });
@@ -1593,7 +1593,7 @@ impl App {
         }
     }
 
-    fn info_panel(&mut self, ui: &mut egui::Ui, st: &[f64; 11]) {
+    fn info_panel(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         match st[6] as usize {
             1 => {
                 ui.heading("RDS");
