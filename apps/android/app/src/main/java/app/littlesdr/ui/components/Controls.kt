@@ -6,7 +6,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
 import app.littlesdr.engine.M17State
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.FlowRow
 import kotlin.math.abs
@@ -430,7 +429,9 @@ fun AudioTab(
 @Composable
 fun SignalMeter(signal: StateFlow<Float>, modifier: Modifier = Modifier) {
     val db by signal.collectAsStateWithLifecycle()
-    val frac by animateFloatAsState(((db + 120f) / 100f).coerceIn(0f, 1f), label = "meter")
+    // No animation: the level changes ten times a second, and a spring between each kept the
+    // whole screen redrawing nonstop while receiving
+    val frac = ((db + 120f) / 100f).coerceIn(0f, 1f)
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.GraphicEq, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(6.dp))

@@ -36,10 +36,9 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -145,30 +144,36 @@ fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSur
         }
         val dishShade = eased(dishDark, 0.6f, 0f)
         val dishLit = eased(dishLight, 0.45f, 1f)
+        // The blurred shadows are drawn once, into a bitmap, when the size or the state changes:
+        // blurring them on every frame (the screen redraws constantly while receiving) took
+        // the drawing thread to its limit and lagged the whole interface
+        val w = size.width.toInt()
+        val h = size.height.toInt()
+        val pad = kotlin.math.ceil(d * 2.2f + 2f).toInt()
+        val outer = if (!pressed && w > 0 && h > 0) {
+            android.graphics.Bitmap.createBitmap(w + 2 * pad, h + 2 * pad, android.graphics.Bitmap.Config.ARGB_8888).also { bm ->
+                val c = android.graphics.Canvas(bm)
+                c.translate(pad + d, pad + d); c.drawPath(p, outDark)
+                c.translate(-2 * d, -2 * d); c.drawPath(p, outLight)
+            }.asImageBitmap()
+        } else null
+        val inner = if (pressed && w > 0 && h > 0) {
+            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { bm ->
+                val c = android.graphics.Canvas(bm)
+                val k = d * 0.7f
+                c.clipPath(p)
+                c.save(); c.translate(k, k); c.drawPath(f, inDark); c.restore()
+                c.save(); c.translate(-k, -k); c.drawPath(f, inLight); c.restore()
+            }.asImageBitmap()
+        } else null
         onDrawWithContent {
-            if (!pressed) {
-                drawIntoCanvas { c ->
-                    val nc = c.nativeCanvas
-                    nc.save(); nc.translate(d, d); nc.drawPath(p, outDark); nc.restore()
-                    nc.save(); nc.translate(-d, -d); nc.drawPath(p, outLight); nc.restore()
-                }
-            }
+            outer?.let { drawImage(it, topLeft = Offset(-pad.toFloat(), -pad.toFloat())) }
             drawContent()
             if (!pressed) {
                 drawPath(path, dishShade)
                 drawPath(path, dishLit)
             }
-            if (pressed) {
-                drawIntoCanvas { c ->
-                    val nc = c.nativeCanvas
-                    val k = d * 0.7f
-                    nc.save()
-                    nc.clipPath(p)
-                    nc.save(); nc.translate(k, k); nc.drawPath(f, inDark); nc.restore()
-                    nc.save(); nc.translate(-k, -k); nc.drawPath(f, inLight); nc.restore()
-                    nc.restore()
-                }
-            }
+            inner?.let { drawImage(it) }
         }
     }
 }
