@@ -147,6 +147,10 @@ fn main() {
             "--verbose" | "-v" => verbose = true,
             "--service" => service = args.next(),
             "--script" => script = args.next().unwrap_or_default(),
+            "-V" | "--version" => {
+                println!("LittleSDR Engine {} ({})", littlesdr::VERSION, littlesdr::COMMIT);
+                return;
+            }
             "-h" | "--help" => {
                 println!("{}", include_str!("main.rs").lines().take(11).map(|l| l.trim_start_matches("//!")).collect::<Vec<_>>().join("\n"));
                 return;

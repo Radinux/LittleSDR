@@ -75,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Tune
@@ -91,14 +93,19 @@ import app.littlesdr.ui.theme.ReadoutStyle
 import app.littlesdr.ui.theme.dynamicColorAvailable
 import kotlin.math.roundToInt
 
-/** The settings, by subject: one category shown at a time */
-private enum class SettingsCategory(val label: String, val icon: ImageVector) {
-    RECEPTION("Réception", Icons.Default.Tune),
-    DISPLAY("Affichage", Icons.Default.Waves),
-    APPEARANCE("Apparence", Icons.Default.Palette),
-    OPERATOR("Opérateur", Icons.Default.Person),
-    ONLINE("En ligne", Icons.Default.CloudDownload),
-    ABOUT("À propos", Icons.Default.Info),
+/** The two parts, each with its own version: the Android app, and the radio engine under it */
+private enum class SettingsGroup { APP, ENGINE }
+
+/** The settings, by subject and by part: one category shown at a time */
+private enum class SettingsCategory(val label: String, val icon: ImageVector, val group: SettingsGroup) {
+    APPEARANCE("Apparence", Icons.Default.Palette, SettingsGroup.APP),
+    DISPLAY("Affichage", Icons.Default.Waves, SettingsGroup.APP),
+    ONLINE("En ligne", Icons.Default.CloudDownload, SettingsGroup.APP),
+    ABOUT("À propos", Icons.Default.Info, SettingsGroup.APP),
+    RECEPTION("Réception", Icons.Default.Tune, SettingsGroup.ENGINE),
+    SPECTRUM("Spectre", Icons.Default.GraphicEq, SettingsGroup.ENGINE),
+    OPERATOR("Opérateur", Icons.Default.Person, SettingsGroup.ENGINE),
+    ENGINE("Moteur", Icons.Default.Memory, SettingsGroup.ENGINE),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -109,6 +116,22 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
     val playing by remember { derivedStateOf { vm.state.value.playing } }
     LaunchedEffect(Unit) { vm.refreshAdvanced() }
     var category by rememberSaveable { mutableStateOf(SettingsCategory.RECEPTION) }
+    // Each part remembers its last category
+    var lastApp by rememberSaveable { mutableStateOf(SettingsCategory.APPEARANCE) }
+    var lastEngine by rememberSaveable { mutableStateOf(SettingsCategory.RECEPTION) }
+    val pick = { c: SettingsCategory ->
+        category = c
+        if (c.group == SettingsGroup.APP) lastApp = c else lastEngine = c
+    }
+    val ctx = LocalContext.current
+    val appVersion = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    var engine by remember { mutableStateOf(app.littlesdr.engine.EngineInfo()) }
+    LaunchedEffect(Unit) { engine = app.littlesdr.engine.Engine.info() }
+    val groupLabel = { g: SettingsGroup ->
+        if (g == SettingsGroup.APP) "Application · $appVersion" else "LittleSDR Engine · ${engine.version.ifBlank { "?" }}"
+    }
 
     val content: @Composable () -> Unit = {
         when (category) {
@@ -116,10 +139,10 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
                 DemodSection(adv.demod, vm::setOption, vm::setOption)
                 InputSection(adv.input, playing, vm::setOption, vm::setOption)
             }
+            SettingsCategory.SPECTRUM -> FftSection(adv.fft, vm::setOption, vm::setOption)
             SettingsCategory.DISPLAY -> {
                 SpectrumSection(data.display) { vm.setDisplay(it) }
                 BandPlanSection(data.display) { vm.setDisplay(it) }
-                FftSection(adv.fft, vm::setOption, vm::setOption)
             }
             SettingsCategory.APPEARANCE -> {
                 AppearanceSection(data.appearance) { vm.setAppearance(it) }
@@ -134,7 +157,8 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
                 EiBiSection(eibiStatus.season, eibiStatus.count, eibiStatus.updated, eibiStatus.updating) { vm.updateEibi() }
                 LogosSection()
             }
-            SettingsCategory.ABOUT -> AboutSection()
+            SettingsCategory.ABOUT -> AboutSection(appVersion, engine.version)
+            SettingsCategory.ENGINE -> EngineSection(engine)
         }
     }
 
@@ -156,11 +180,15 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
                 // Portrait: the categories on top (two even columns: whole names even with large
                 // text), the chosen one scrolls below
                 Column(Modifier.fillMaxSize().padding(padding)) {
+                    // The part (app or engine, each with its version), then its categories
+                    GroupSwitch(category.group, groupLabel, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { g ->
+                        pick(if (g == SettingsGroup.APP) lastApp else lastEngine)
+                    }
                     EvenGrid(
-                        SettingsCategory.entries, minCell = 150.dp, hGap = 10.dp, vGap = 10.dp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        SettingsCategory.entries.filter { it.group == category.group }, minCell = 150.dp, hGap = 10.dp, vGap = 10.dp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
                     ) { c, mod ->
-                        CategoryPill(c, c == category, mod) { category = c }
+                        CategoryPill(c, c == category, mod) { pick(c) }
                     }
                     Column(
                         Modifier
@@ -184,8 +212,17 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
                         Modifier.width(210.dp).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = NEU_ROOM, top = NEU_ROOM, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SettingsCategory.entries.forEach { c ->
-                            CategoryPill(c, c == category, Modifier.fillMaxWidth(), start = true) { category = c }
+                        // Both parts, one under the other, each under its name and version
+                        SettingsGroup.entries.forEach { g ->
+                            Text(
+                                groupLabel(g),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 6.dp, top = if (g == SettingsGroup.APP) 0.dp else 8.dp),
+                            )
+                            SettingsCategory.entries.filter { it.group == g }.forEach { c ->
+                                CategoryPill(c, c == category, Modifier.fillMaxWidth(), start = true) { pick(c) }
+                            }
                         }
                     }
                     Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -203,6 +240,20 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** App or engine: a two-way switch naming each part with its version */
+@Composable
+private fun GroupSwitch(group: SettingsGroup, label: (SettingsGroup) -> String, modifier: Modifier, onPick: (SettingsGroup) -> Unit) {
+    SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+        SettingsGroup.entries.forEachIndexed { i, g ->
+            SegmentedButton(
+                selected = g == group,
+                onClick = { if (g != group) onPick(g) },
+                shape = SegmentedButtonDefaults.itemShape(i, SettingsGroup.entries.size),
+            ) { Text(label(g), maxLines = 1, modifier = Modifier.basicMarquee()) }
         }
     }
 }
@@ -483,20 +534,68 @@ private fun LogosSection() {
 // ---------------------------------------------------------------- About
 
 @Composable
-private fun AboutSection() {
-    val ctx = LocalContext.current
-    val version = remember {
-        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
-    }
-    Section("À propos") {
+private fun AboutSection(appVersion: String, engineVersion: String) {
+    Section("Application") {
         ListItem(
-            headlineContent = { Text("LittleSDR $version") },
-            supportingContent = { Text("Interface Jetpack Compose Material 3, rendu du spectre en Vulkan") },
+            headlineContent = { Text("LittleSDR $appVersion") },
+            supportingContent = { Text("L'application Android : interface Jetpack Compose Material 3, espaces SDR, FM, DAB+, DRM, LRPT, ADS-B, VOR, FT8") },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
         ListItem(
-            headlineContent = { Text("Moteur radio : LittleSDR") },
-            supportingContent = { Text("Moteur maison en Rust (traitement du signal, décodeurs, rendu Vulkan), licence GPL-3.0") },
+            headlineContent = { Text("Sur LittleSDR Engine ${engineVersion.ifBlank { "?" }}") },
+            supportingContent = { Text("Le moteur radio a sa propre version : voir Moteur") },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        ListItem(
+            headlineContent = { Text("Licence") },
+            supportingContent = { Text("GPL-3.0") },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- Engine
+
+@Composable
+private fun EngineSection(e: app.littlesdr.engine.EngineInfo) {
+    val modeLabel = { m: String -> if (m == "Adsb") "ADS-B" else m.uppercase() }
+    Section("LittleSDR Engine") {
+        ListItem(
+            headlineContent = { Text("Version ${e.version.ifBlank { "?" }}") },
+            supportingContent = {
+                Text(
+                    "Le nombre d'ajouts faits au moteur" +
+                        (if (e.version.endsWith("+")) ", plus des changements pas encore enregistrés" else "") +
+                        (if (e.commit.isNotBlank()) " · commit ${e.commit}" else ""),
+                )
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        ListItem(
+            headlineContent = { Text("Moteur radio en Rust") },
+            supportingContent = { Text("Récepteurs, traitement du signal, démodulateurs et décodeurs, rendu Vulkan du spectre ; le même pour Android et Linux") },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        if (e.receivers.isNotEmpty()) ListItem(
+            headlineContent = { Text("Récepteurs") },
+            supportingContent = { Text(e.receivers.joinToString(" · ")) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        if (e.modes.isNotEmpty()) ListItem(
+            headlineContent = { Text("Modes") },
+            supportingContent = { Text(e.modes.joinToString(" · ", transform = modeLabel)) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        ListItem(
+            headlineContent = { Text("Décodeurs audio") },
+            supportingContent = {
+                Text("AAC (FAAD2) : ${if (e.aac) "oui" else "non"} · xHE-AAC (libxaac) : ${if (e.xheaac) "oui" else "non"}")
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        )
+        ListItem(
+            headlineContent = { Text("Licence") },
+            supportingContent = { Text("GPL-3.0 ou ultérieure") },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         )
     }

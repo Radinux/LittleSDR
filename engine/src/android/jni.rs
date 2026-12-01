@@ -193,6 +193,12 @@ pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_setOptionString(mu
     }
 }
 
+/// The engine's version and abilities (works before init)
+#[no_mangle]
+pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_engineInfo(mut env: JNIEnv, _: JClass) -> jstring {
+    js(&mut env, &crate::info_json())
+}
+
 // ---------------------------------------------------------------- decoders
 
 macro_rules! json_get {

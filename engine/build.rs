@@ -4,6 +4,7 @@
 // audio stays silent.
 fn main() {
     shaders();
+    commit();
     println!("cargo:rerun-if-changed=csrc/xaac_shim.c");
     println!("cargo:rerun-if-env-changed=LIBXAAC_DIR");
     println!("cargo:rerun-if-env-changed=FAAD2_DIR");
@@ -60,5 +61,36 @@ fn shaders() {
             .status()
             .expect("glslc");
         assert!(st.success(), "glslc {sh}");
+    }
+}
+
+/// The engine's version: the number of additions made to it (its commits), counted from git at
+/// each build (LITTLESDR_ADDITIONS, "+" while changes are not yet committed), and the commit it
+/// is built from (LITTLESDR_COMMIT). In the LittleSDR repo: the 43 commits of its own history
+/// up to its import as engine/ (merge 1b5f7e5), then those touching engine/ since. Elsewhere
+/// (a copy of it alone): all the commits there.
+fn commit() {
+    let dir = env!("CARGO_MANIFEST_DIR");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git").args(args).current_dir(dir).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    const IMPORT: &str = "1b5f7e5a17376f4ad0bad0bac0dc8e9b6f7a26df";
+    const BEFORE_IMPORT: u32 = 43;
+    let hash = git(&["rev-parse", "--short=7", "HEAD"]).unwrap_or_default();
+    let count = |range: &str| git(&["rev-list", "--count", range, "--", "."]).and_then(|n| n.parse::<u32>().ok());
+    let additions = if git(&["merge-base", "--is-ancestor", IMPORT, "HEAD"]).is_some() {
+        count(&format!("{IMPORT}..HEAD")).map(|n| n + BEFORE_IMPORT)
+    } else {
+        count("HEAD")
+    };
+    let dirty = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.is_empty());
+    let version = additions.map(|n| format!("{n}{}", if dirty { "+" } else { "" })).unwrap_or_default();
+    println!("cargo:rustc-env=LITTLESDR_COMMIT={hash}");
+    println!("cargo:rustc-env=LITTLESDR_ADDITIONS={version}");
+    if let Some(g) = git(&["rev-parse", "--git-dir"]) {
+        let g = std::path::Path::new(dir).join(g);
+        println!("cargo:rerun-if-changed={}", g.join("HEAD").display());
+        println!("cargo:rerun-if-changed={}", g.join("refs/heads").display());
+        println!("cargo:rerun-if-changed={}", g.join("index").display());
     }
 }
