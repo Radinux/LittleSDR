@@ -926,9 +926,11 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun setView(bandwidth: Double, offset: Double) {
         val sr = state.value.sampleRate
         if (sr <= 0) return
-        // Zoomed out past the whole span: a server that sends its own spectrum (KiwiSDR) is
-        // asked for a wider one; the others ignore it
-        if (bandwidth > sr * 1.2) Engine.setView(bandwidth, offset)
+        // Zoomed out past the whole span of a server spectrum (KiwiSDR, SpyServer): ask it for
+        // the next wider step right away. A pinch grows the view a few % per event from a view
+        // capped at the span, so waiting for a bigger overshoot never came: zoomed in, the view
+        // stayed locked on the narrower step.
+        if (state.value.serverSpectrum && bandwidth > sr * 1.01) Engine.setView(bandwidth, offset)
         val bw = bandwidth.coerceIn(minOf(2_000.0, sr), sr)
         val maxOff = (sr - bw) / 2
         var off = offset.coerceIn(-maxOff, maxOff)

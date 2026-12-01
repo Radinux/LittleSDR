@@ -536,7 +536,9 @@ impl Service {
         // With the server's spectrum, the view picks what it sends: zoomed well in, a finer
         // zoom on that part; asked wider than what is shown, a wider one
         if let (Some((c, span)), Some(w)) = (self.shared.wide_frame(), self.shared.wide_ctl.lock().unwrap().clone()) {
-            if bw > 0.0 && (bw < span * 0.45 || bw > span * 1.2) {
+            // In: a finer step below 45 % of the span; out: a wider one as soon as the view
+            // passes the span (the app caps the view there, so it never goes far past it)
+            if bw > 0.0 && (bw < span * 0.45 || bw > span * 1.01) {
                 w.set_view(c + offset, bw);
             }
         }
