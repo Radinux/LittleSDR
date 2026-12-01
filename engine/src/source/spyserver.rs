@@ -98,6 +98,8 @@ pub struct SpyServer {
     /// Ask the server for its spectrum too
     pub with_fft: bool,
     pub status: Arc<Mutex<SpyStatus>>,
+    /// Part of the band the spectrum should show (centre, width Hz): picks its zoom
+    pub fft_view: Arc<Mutex<Option<(f64, f64)>>>,
 }
 
 impl SpyServer {
@@ -108,7 +110,7 @@ impl SpyServer {
             Some((h, p)) if p.parse::<u16>().is_ok() => (h.to_string(), p.parse().unwrap()),
             _ => (a.to_string(), 5555),
         };
-        SpyServer { host, port, with_fft: false, status: Arc::default() }
+        SpyServer { host, port, with_fft: false, status: Arc::default(), fft_view: Arc::default() }
     }
 }
 
@@ -141,6 +143,52 @@ fn digital_gain(dev: &DeviceInfo, gain: u32, decim: u32) -> u32 {
     }
 }
 
+/// The server's spectrum for the display, from the rows the source keeps
+pub struct SpyWide {
+    pub status: Arc<Mutex<SpyStatus>>,
+    pub view: Arc<Mutex<Option<(f64, f64)>>>,
+}
+
+impl SpyWide {
+    pub fn of(s: &SpyServer) -> SpyWide {
+        SpyWide { status: s.status.clone(), view: s.fft_view.clone() }
+    }
+}
+
+impl super::WideSpectrum for SpyWide {
+    fn set_view(&self, center: f64, span: f64) {
+        *self.view.lock().unwrap() = Some((center, span));
+    }
+    fn take_rows(&self) -> Vec<super::kiwisdr::WfRow> {
+        let mut st = self.status.lock().unwrap();
+        st.fft
+            .drain(..)
+            .filter(|r| r.1 > 0.0 && r.2.len() >= 2)
+            .map(|(c, span, db)| super::kiwisdr::WfRow { start: c - span / 2.0, bin_hz: span / db.len() as f64, dbm: db })
+            .collect()
+    }
+}
+
+/// The band the server's spectrum covers undecimated: its "displayed bandwidth" (660 kHz on an
+/// HF+ at 768 kS/s), checked against 49 m broadcasts on their 5 kHz grid
+fn fft_full(d: &DeviceInfo) -> f64 {
+    if d.max_bandwidth > 0 { d.max_bandwidth as f64 } else { d.max_rate as f64 * 0.86 }
+}
+
+/// Spectrum zoom and centre for a view: the narrowest decimation still covering it, kept
+/// inside the device's band around the IQ centre
+fn fft_place(d: &DeviceInfo, iq_center: f64, view: Option<(f64, f64)>) -> (u32, f64) {
+    let full = fft_full(d);
+    let Some((c, bw)) = view else { return (0, iq_center) };
+    let mut k = 0;
+    while k < d.decim_stages && full / (1u64 << (k + 1)) as f64 >= bw {
+        k += 1;
+    }
+    let span = full / (1u64 << k) as f64;
+    let room = (full - span) / 2.0;
+    (k, c.clamp(iq_center - room, iq_center + room))
+}
+
 impl Source for SpyServer {
     fn name(&self) -> String {
         format!("SpyServer {}:{}", self.host, self.port)
@@ -168,6 +216,9 @@ impl Source for SpyServer {
         let mut settle = 0.0;
         let mut header = [0u8; 20];
         let mut have = 0usize;
+        // Where the spectrum is: (decimation, centre); what it was placed for
+        let mut fft_at = (0u32, center);
+        let mut fft_for: Option<(Option<(f64, f64)>, f64)> = None;
         let mut body: Vec<u8> = Vec::new();
         let mut body_need = 0usize;
         loop {
@@ -183,9 +234,6 @@ impl Source for SpyServer {
                         center = f as f64;
                         if started {
                             set(&mut s, SET_IQ_FREQUENCY, f as u32).map_err(|e| e.to_string())?;
-                            if self.with_fft {
-                                set(&mut s, SET_FFT_FREQUENCY, f as u32).map_err(|e| e.to_string())?;
-                            }
                         }
                     }
                     Ok(SourceCtl::Rate(r)) => {
@@ -211,6 +259,21 @@ impl Source for SpyServer {
                     }
                     Ok(_) => {}
                     Err(TryRecvError::Empty) => break,
+                }
+            }
+            // The spectrum follows the view (zoom) and the IQ centre
+            if self.with_fft && started {
+                let view = *self.fft_view.lock().unwrap();
+                if fft_for != Some((view, center)) {
+                    fft_for = Some((view, center));
+                    if let Some(d) = &dev {
+                        let at = fft_place(d, center, view);
+                        if at != fft_at {
+                            set(&mut s, SET_FFT_DECIMATION, at.0).map_err(|e| e.to_string())?;
+                            set(&mut s, SET_FFT_FREQUENCY, at.1 as u32).map_err(|e| e.to_string())?;
+                            fft_at = at;
+                        }
+                    }
                 }
             }
             // Read: header, then body
@@ -294,7 +357,7 @@ impl Source for SpyServer {
                             set(&mut s, k, v).map_err(|e| e.to_string())?;
                         }
                         if self.with_fft {
-                            for (k, v) in [(SET_FFT_FORMAT, FORMAT_UINT8), (SET_FFT_FREQUENCY, center as u32), (SET_FFT_DECIMATION, 0), (SET_FFT_DB_OFFSET, 0), (SET_FFT_DB_RANGE, FFT_DB_RANGE), (SET_FFT_DISPLAY_PIXELS, FFT_PIXELS)] {
+                            for (k, v) in [(SET_FFT_FORMAT, FORMAT_UINT8), (SET_FFT_FREQUENCY, fft_at.1 as u32), (SET_FFT_DECIMATION, fft_at.0), (SET_FFT_DB_OFFSET, 0), (SET_FFT_DB_RANGE, FFT_DB_RANGE), (SET_FFT_DISPLAY_PIXELS, FFT_PIXELS)] {
                                 set(&mut s, k, v).map_err(|e| e.to_string())?;
                             }
                         }
@@ -335,9 +398,9 @@ impl Source for SpyServer {
                 MSG_UINT8_FFT if !body.is_empty() => {
                     // Bytes over 0..255 = the dB range below the offset
                     let db: Vec<f32> = body.iter().map(|&v| v as f32 * FFT_DB_RANGE as f32 / 255.0 - FFT_DB_RANGE as f32).collect();
-                    let span = dev.as_ref().map_or(0.0, |d| d.max_rate as f64);
+                    let span = dev.as_ref().map_or(0.0, |d| fft_full(d) / (1u64 << fft_at.0) as f64);
                     let mut stt = st.lock().unwrap();
-                    stt.fft.push_back((center, span, db));
+                    stt.fft.push_back((fft_at.1, span, db));
                     while stt.fft.len() > 100 {
                         stt.fft.pop_front();
                     }

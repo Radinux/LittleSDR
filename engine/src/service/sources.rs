@@ -653,7 +653,10 @@ pub fn open(kind: &str, s: &SourceSettings, usb_fd: Option<i32>) -> Result<(Box<
             if s.spy_host.is_empty() {
                 return Err("indiquez le serveur SpyServer".into());
             }
-            let sp = source::spyserver::SpyServer::new(&s.spy_host);
+            let mut sp = source::spyserver::SpyServer::new(&s.spy_host);
+            // Its spectrum too: the device's whole band (660 kHz on an HF+, 2 MHz on an RTL)
+            sp.with_fft = true;
+            h.wide = Some(std::sync::Arc::new(source::spyserver::SpyWide::of(&sp)));
             h.spy = Some(sp.status.clone());
             Box::new(sp)
         }
@@ -664,7 +667,9 @@ pub fn open(kind: &str, s: &SourceSettings, usb_fd: Option<i32>) -> Result<(Box<
             let k = source::kiwisdr::KiwiSdr::new(&s.kiwi_site);
             h.kiwi = Some(k.status.clone());
             // Its waterfall too, in the same session (some servers refuse a lone one)
-            h.kiwi_wf = Some(std::sync::Arc::new(source::kiwisdr::KiwiWaterfall::start_after(&s.kiwi_site, k.session, Some(k.status.clone()))));
+            let wf = std::sync::Arc::new(source::kiwisdr::KiwiWaterfall::start_after(&s.kiwi_site, k.session, Some(k.status.clone())));
+            h.wide = Some(wf.clone());
+            h.kiwi_wf = Some(wf);
             Box::new(k)
         }
         "Fichier IQ" => {
@@ -693,6 +698,8 @@ pub struct Handles {
     pub pluto: Option<std::sync::Arc<std::sync::Mutex<source::pluto::PlutoStatus>>>,
     /// KiwiSDR: the server's own waterfall (whole HF band or a zoom), for the display
     pub kiwi_wf: Option<std::sync::Arc<source::kiwisdr::KiwiWaterfall>>,
+    /// The server's spectrum shown in place of the received band (KiwiSDR, SpyServer)
+    pub wide: Option<std::sync::Arc<dyn source::WideSpectrum>>,
 }
 
 impl Handles {

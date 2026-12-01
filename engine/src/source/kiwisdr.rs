@@ -403,6 +403,15 @@ impl KiwiWaterfall {
     }
 }
 
+impl super::WideSpectrum for KiwiWaterfall {
+    fn set_view(&self, center: f64, span: f64) {
+        KiwiWaterfall::set_view(self, center, span)
+    }
+    fn take_rows(&self) -> Vec<WfRow> {
+        KiwiWaterfall::take_rows(self)
+    }
+}
+
 impl Drop for KiwiWaterfall {
     fn drop(&mut self) {
         self.stop.store(true, std::sync::atomic::Ordering::Relaxed);

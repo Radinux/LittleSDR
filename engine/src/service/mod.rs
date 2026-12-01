@@ -65,7 +65,7 @@ struct Shared {
     /// span) and when its last line came. The display follows it instead of the received IQ.
     wide: Mutex<Option<(f64, f64, Instant)>>,
     /// That server spectrum's controls, while the source has one
-    wide_ctl: Mutex<Option<Arc<crate::source::kiwisdr::KiwiWaterfall>>>,
+    wide_ctl: Mutex<Option<Arc<dyn crate::source::WideSpectrum>>>,
 }
 
 impl Shared {
@@ -355,7 +355,7 @@ impl Service {
         let (tx, rx) = sync_channel::<IqBlock>(64);
         let src = source::spawn(src, cfg, tx);
         // The server's waterfall: first around the frequency, a broadcast band wide (~1 MHz)
-        let wf = handles.kiwi_wf.clone();
+        let wf = handles.wide.clone();
         if let Some(w) = &wf {
             w.set_view(i.freq, 1e6);
         }

@@ -73,6 +73,15 @@ pub struct SourceHandle {
     pub error: std::sync::Arc<std::sync::Mutex<Option<String>>>,
 }
 
+/// A server's own spectrum, wider than the IQ it streams (KiwiSDR waterfall, SpyServer FFT):
+/// the display shows it in place of the received band
+pub trait WideSpectrum: Send + Sync {
+    /// Part of the band wanted (centre, width Hz): the server zooms and moves to cover it
+    fn set_view(&self, center: f64, span: f64);
+    /// Lines received since the last call
+    fn take_rows(&self) -> Vec<kiwisdr::WfRow>;
+}
+
 pub trait Source: Send + 'static {
     fn name(&self) -> String;
     /// Runs the source until `SourceCtl::Stop` or an error.
