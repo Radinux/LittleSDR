@@ -169,6 +169,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
     val dabFound by vm.dabFound.collectAsStateWithLifecycle()
     val dabScan by vm.dabScan.collectAsStateWithLifecycle()
     val kiwiRefused by vm.kiwiRefused.collectAsStateWithLifecycle()
+    val remotePosition by vm.remotePosition.collectAsStateWithLifecycle()
     val dabAf by vm.dabAf.collectAsStateWithLifecycle()
     val dabCatalog by vm.catalog.collectAsStateWithLifecycle()
     val afSearching by vm.afSearching.collectAsStateWithLifecycle()
@@ -333,7 +334,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                             (if (portrait) PanelCorners.Inner else corners.panel(top = true, bottom = true, start = true)).shape,
                         )
                         AppSpace.VOR -> VorCompass(
-                            vor, VorStations.at(vorStations, stateHolder.value.vfoFrequency, vor.ident, vm.operatorPosition()), playing,
+                            vor, VorStations.at(vorStations, stateHolder.value.vfoFrequency, vor.ident, remotePosition ?: vm.operatorPosition()), playing,
                             Modifier.weight(0.62f).fillMaxWidth(),
                             lowerView.shape,
                         )
@@ -427,7 +428,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                                 when {
                                     space == AppSpace.ADSB -> AdsbPanel(adsb, adsbSelected, adsbRoutes, airframe, airframePhoto, onSelect = vm::selectAircraft, onClear = vm::clearAircraft)
                                     space == AppSpace.VOR -> {
-                                        val me = vm.operatorPosition()
+                                        val me = remotePosition ?: vm.operatorPosition()
                                         val f = stateHolder.value.vfoFrequency
                                         VorPanel(f, vor, playing, VorStations.at(vorStations, f, vor.ident, me), vorStations, me, onTune = vm::tune)
                                     }

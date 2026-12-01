@@ -102,6 +102,9 @@ struct Inner {
     running: Option<Running>,
     last_save: Instant,
     view: (f64, f64),
+    /// A remote receiver's position (KiwiSDR, SpyServer), told by the app: distances (FT8,
+    /// ADS-B) are measured from the antenna, not from the operator. Not saved.
+    remote_pos: Option<(f64, f64)>,
 }
 
 pub struct Service {
@@ -196,6 +199,7 @@ impl Service {
                     running: None,
                     last_save: Instant::now(),
                     view: (0.0, 0.0),
+                    remote_pos: None,
                 }),
                 shared,
                 audio,
@@ -647,7 +651,7 @@ impl Service {
         e.control(&EngineCtl::Filter("nr".into(), o["demod"]["nr"].as_bool().unwrap_or(false)));
         e.control(&EngineCtl::Filter("anotch".into(), o["demod"]["anotch"].as_bool().unwrap_or(false)));
         let loc = o["operator"]["location"].as_str().unwrap_or("");
-        e.ft8.home = crate::ft8::message::grid_latlon(loc);
+        e.ft8.home = i.remote_pos.or_else(|| crate::ft8::message::grid_latlon(loc));
         match e.ft8.home {
             Some((lat, lon)) => {
                 e.control(&EngineCtl::Adsb("lat".into(), lat));
@@ -693,6 +697,13 @@ impl Service {
 
     pub fn set_option_string(&self, key: &str, v: &str) {
         let mut i = self.inner.lock().unwrap();
+        if key == "receiver.position" {
+            // "lat,lon" of a remote receiver, "" for the operator's own locator
+            i.remote_pos = v.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)));
+            drop(i);
+            self.apply_options();
+            return;
+        }
         match key {
             "operator.location" => i.options["operator"]["location"] = json!(v),
             "operator.callsign" => i.options["operator"]["callsign"] = json!(v),

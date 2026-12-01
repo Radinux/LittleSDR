@@ -31,6 +31,7 @@ import app.littlesdr.engine.Engine
 import app.littlesdr.data.KiwiDirectory
 import app.littlesdr.data.Storage
 import app.littlesdr.data.KiwiServer
+import app.littlesdr.data.RemoteLocation
 import app.littlesdr.engine.CwState
 import app.littlesdr.engine.SstvState
 import app.littlesdr.engine.RecorderState
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -95,6 +97,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _sourceMenu = MutableStateFlow<List<SmWidget>>(emptyList())
     val sourceMenu: StateFlow<List<SmWidget>> = _sourceMenu.asStateFlow()
+
+    /** Antenna position of the network receiver in use (KiwiSDR, SpyServer), when it is known */
+    private val _remotePosition = MutableStateFlow<GeoPoint?>(null)
+    val remotePosition: StateFlow<GeoPoint?> = _remotePosition.asStateFlow()
 
     /** Gain sliders and AGC switches of the current receiver, shown on the main panel. */
     val gainControls: StateFlow<List<SmWidget>> = sourceMenu
@@ -197,6 +203,23 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 if (Engine.ready.value) _sourceMenu.value = Engine.sourceMenu()
             }
         }
+        // A network receiver's position replaces the operator's for FT8, VOR and ADS-B: the
+        // signals are heard there. Looked up once per server (KiwiSDR /status, airspy.com list).
+        viewModelScope.launch {
+            combine(selectedSource, _sourceMenu) { src, menu ->
+                val id = when (src) {
+                    "KiwiSDR" -> "kiwi_site"
+                    "SpyServer" -> "spy_host"
+                    else -> null
+                }
+                src to id?.let { k -> menu.filterIsInstance<SmWidget.InputText>().firstOrNull { it.id == k }?.value?.trim() }
+            }.distinctUntilChanged().collectLatest { (src, host) ->
+                val p = if (host.isNullOrBlank()) null else RemoteLocation.of(src, host)
+                _remotePosition.value = p
+                Engine.ready.first { it }
+                Engine.setOptionString("receiver.position", p?.let { "${it.lat},${it.lon}" } ?: "")
+            }
+        }
         // EiBi: load (download if needed), then match the VFO against the schedule every second
         viewModelScope.launch {
             updateEibi(force = false).join()
@@ -269,7 +292,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         Mode.LRPT -> LRPT_SATELLITES.first().hz
         Mode.ADSB -> ADSB_FREQUENCY
         // The nearest beacon, else the middle of the band
-        Mode.VOR -> operatorPosition()?.let { p -> VorStations.nearest(_vorStations.value, p, 1).firstOrNull()?.hz } ?: 113_000_000.0
+        Mode.VOR -> receiverPosition()?.let { p -> VorStations.nearest(_vorStations.value, p, 1).firstOrNull()?.hz } ?: 113_000_000.0
         else -> 100_000_000.0
     }
 
@@ -1320,6 +1343,9 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Operator position (locator from the settings), to sort receivers by distance. */
     fun operatorPosition(): GeoPoint? = Maidenhead.toLatLon(_advanced.value.operator.location)
+
+    /** Where the antenna is: the network receiver's position when known, else the operator's. */
+    fun receiverPosition(): GeoPoint? = _remotePosition.value ?: operatorPosition()
 
     fun loadKiwiServers(force: Boolean = false) = viewModelScope.launch {
         _kiwiLoading.value = true

@@ -83,7 +83,9 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
     var showMap by rememberSaveable { mutableStateOf(false) }
     val traffic by vm.ft8Traffic.collectAsStateWithLifecycle()
     val advanced by vm.advanced.collectAsStateWithLifecycle()
-    val home = remember(advanced.operator.location) { Maidenhead.toLatLon(advanced.operator.location) }
+    // Distances from the antenna: a network receiver's position when known, else the locator
+    val remote by vm.remotePosition.collectAsStateWithLifecycle()
+    val home = remember(advanced.operator.location, remote) { remote ?: Maidenhead.toLatLon(advanced.operator.location) }
 
     DisposableEffect(Unit) {
         vm.watchFt8(true)
