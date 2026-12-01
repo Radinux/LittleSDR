@@ -942,6 +942,43 @@ impl Service {
         &self.shared.hist
     }
 
+    /// FM broadcast stations in the band shown: channels of the 100 kHz grid (87.5 - 108 MHz)
+    /// standing 12 dB out of the noise floor, each the strongest of its neighbours (a station
+    /// spreads over ±100 kHz). (frequency, level dB)
+    pub fn fm_stations(&self) -> Vec<(f64, f32)> {
+        let i = self.inner.lock().unwrap();
+        let running = i.running.is_some();
+        drop(i);
+        if !running {
+            return Vec::new();
+        }
+        let rate = f64::from_bits(self.shared.rate.load(Ordering::Relaxed));
+        let center = f64::from_bits(self.shared.center.load(Ordering::Relaxed));
+        let (center, span) = self.shared.wide_frame().unwrap_or((center, rate));
+        let h = self.shared.hist.lock().unwrap();
+        if span <= 0.0 || h.written == 0 || h.latest.is_empty() {
+            return Vec::new();
+        }
+        let mut v = h.latest.clone();
+        v.sort_by(|a, b| a.total_cmp(b));
+        let floor = v[v.len() / 2];
+        let lo = ((center - span * 0.45).max(87.5e6) / 100e3).ceil() as i64;
+        let hi = ((center + span * 0.45).min(108.0e6) / 100e3).floor() as i64;
+        let ch: Vec<(f64, f32)> = (lo..=hi)
+            .map(|c| {
+                let f = c as f64 * 100e3;
+                (f, h.level(span, f - center - 40e3, f - center + 40e3))
+            })
+            .collect();
+        (0..ch.len())
+            .filter(|&k| {
+                let l = ch[k].1;
+                l > floor + 12.0 && (k == 0 || l >= ch[k - 1].1) && (k + 1 == ch.len() || l > ch[k + 1].1)
+            })
+            .map(|k| ch[k])
+            .collect()
+    }
+
     /// View (width shown, centre offset) as the UI set it
     pub fn view(&self) -> (f64, f64) {
         self.inner.lock().unwrap().view

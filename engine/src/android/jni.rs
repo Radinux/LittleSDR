@@ -289,6 +289,15 @@ pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_ctyLatLon(mut env:
     arr.into_raw()
 }
 
+/// FM stations in the band shown: frequency, level, frequency, level…
+#[no_mangle]
+pub extern "system" fn Java_app_littlesdr_engine_NativeBridge_fmStations(env: JNIEnv, _: JClass) -> jdoubleArray {
+    let out: Vec<f64> = svc().map(|v| v.fm_stations()).unwrap_or_default().into_iter().flat_map(|(f, l)| [f, l as f64]).collect();
+    let Ok(arr) = env.new_double_array(out.len() as i32) else { return std::ptr::null_mut() };
+    let _ = env.set_double_array_region(&arr, 0, &out);
+    arr.into_raw()
+}
+
 // ---------------------------------------------------------------- display
 
 #[no_mangle]

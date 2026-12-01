@@ -9,6 +9,7 @@ import app.littlesdr.ui.theme.LocalNeuSurface
 import app.littlesdr.engine.VorStations
 import app.littlesdr.ui.components.VorCompass
 import app.littlesdr.ui.components.VorPanel
+import app.littlesdr.ui.components.FmRadioScreen
 import app.littlesdr.ui.theme.pillBorder
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.heightIn
@@ -254,6 +255,31 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                     onSpace = { showSource = false; vm.setSpace(it) },
                     modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(m, m, m, m))),
                 )
+            } else if (space == AppSpace.FM) {
+                // FM broadcast: a car radio of its own (RDS, seek, stations found by a scan)
+                val fmStations by vm.fmStations.collectAsStateWithLifecycle()
+                val fmScan by vm.fmScan.collectAsStateWithLifecycle()
+                FmRadioScreen(
+                    rds = rds, frequency = stateHolder.value.vfoFrequency,
+                    playing = playing, playEnabled = ready,
+                    stations = fmStations, scan = fmScan,
+                    source = selectedSource, usb = usb != null, space = space, cornerRadius = corners.innerRadius,
+                    spectrum = { mod ->
+                        SpectrumPanel(
+                            state = stateHolder, view = viewHolder, display = data.display, step = step,
+                            onTune = vm::tune, onView = vm::setView, onResetZoom = vm::resetZoom,
+                            cornerRadius = INNER_CORNER,
+                            maskColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            rds = rds,
+                            eibi = emptyList(),
+                            modifier = mod,
+                        )
+                    },
+                    onPlay = vm::togglePlay, onSeek = vm::fmSeek, onNudge = vm::fmNudge, onTune = vm::tune, onScan = vm::fmScan,
+                    onSource = { showSource = true }, onSettings = onOpenSettings,
+                    onSpace = { showSource = false; vm.setSpace(it) },
+                    modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(m, m, m, m))),
+                )
             } else if (space == AppSpace.DRM) {
                 // DRM: a shortwave receiver of its own (station, schedule, received stations)
                 val drmHeard by vm.drmHeard.collectAsStateWithLifecycle()
@@ -340,7 +366,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                             Modifier.weight(0.62f).fillMaxWidth(),
                             lowerView.shape,
                         )
-                        AppSpace.DAB -> Unit
+                        AppSpace.DAB, AppSpace.FM -> Unit
                     }
                     }
                 }

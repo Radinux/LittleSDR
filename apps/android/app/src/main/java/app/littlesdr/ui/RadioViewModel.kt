@@ -102,6 +102,23 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     private val _remotePosition = MutableStateFlow<GeoPoint?>(null)
     val remotePosition: StateFlow<GeoPoint?> = _remotePosition.asStateFlow()
 
+    // ---- FM broadcast space (declared early: the polling loop started in init reads them)
+    /** An FM station: frequency, and its RDS name once heard */
+    data class FmStation(val hz: Double, val name: String?)
+    private val fmPrefs = app.getSharedPreferences("fm", android.content.Context.MODE_PRIVATE)
+    private val _fmStations = MutableStateFlow(
+        fmPrefs.getString("stations", "").orEmpty().split(';').mapNotNull { e ->
+            val (hz, name) = e.split('|', limit = 2).let { it[0].toDoubleOrNull() to it.getOrNull(1)?.ifBlank { null } }
+            hz?.let { FmStation(it, name) }
+        }.sortedBy { it.hz },
+    )
+    val fmStations: StateFlow<List<FmStation>> = _fmStations.asStateFlow()
+    /** Band scan progress (0..1), null when none runs */
+    private val _fmScan = MutableStateFlow<Float?>(null)
+    val fmScan: StateFlow<Float?> = _fmScan.asStateFlow()
+    private var fmJob: Job? = null
+    private var fmLastPs = ""
+
     /** Gain sliders and AGC switches of the current receiver, shown on the main panel. */
     val gainControls: StateFlow<List<SmWidget>> = sourceMenu
         .map { menu -> menu.filter(::isGainControl) }
@@ -331,10 +348,15 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
             AppSpace.LRPT -> Mode.LRPT
             AppSpace.ADSB -> Mode.ADSB
             AppSpace.VOR -> Mode.VOR
+            AppSpace.FM -> Mode.WFM
         }
         val saved = Mode.of(spacePrefs.getInt("mode_${target.name}", -1))
         val mode = saved?.takeIf { target.accepts(it) } ?: fallback
         switchTo(mode)
+        // FM: in the broadcast band, where it was last listened to
+        if (target == AppSpace.FM && state.value.vfoFrequency !in FM_BAND) {
+            tune(Double.fromBits(fmPrefs.getLong("freq", 98.0e6.toRawBits())).takeIf { it in FM_BAND } ?: 98.0e6)
+        }
     }
 
     private fun switchTo(mode: Mode) {
@@ -863,6 +885,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     AppSpace.VOR -> _vor.value = Engine.vor()
+                    AppSpace.FM -> fmWatch()
                     AppSpace.ADSB -> {
                         val a = Engine.adsb()
                         _adsb.value = a
@@ -874,6 +897,102 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             delay(if (sp == AppSpace.SDR && state.value.mode != Mode.M17) 1000 else 500)
+        }
+    }
+
+    // ------------------------------------------------------------------ FM broadcast
+
+    private fun saveFmStations(list: List<FmStation>) {
+        _fmStations.value = list.sortedBy { it.hz }
+        fmPrefs.edit().putString("stations", _fmStations.value.joinToString(";") { "${it.hz}|${it.name.orEmpty()}" }).apply()
+    }
+
+    /** Every half second in the FM space: stations standing out join the list, the RDS name
+     *  heard twice running names the tuned one, the frequency is remembered */
+    private suspend fun fmWatch() {
+        val f = state.value.vfoFrequency
+        if (f in FM_BAND) fmPrefs.edit().putLong("freq", f.toRawBits()).apply()
+        if (_fmScan.value != null) return
+        val list = _fmStations.value.toMutableList()
+        var changed = false
+        for (hz in Engine.fmStations()) {
+            if (list.none { kotlin.math.abs(it.hz - hz) < 50e3 }) {
+                list += FmStation(hz, null)
+                changed = true
+            }
+        }
+        val ps = _rds.value.ps.trim()
+        if (ps.isNotEmpty() && ps == fmLastPs) {
+            val ch = kotlin.math.round(f / 100e3) * 100e3
+            val i = list.indexOfFirst { kotlin.math.abs(it.hz - ch) < 50e3 }
+            if (i < 0) { list += FmStation(ch, ps); changed = true }
+            else if (list[i].name != ps) { list[i] = list[i].copy(name = ps); changed = true }
+        }
+        fmLastPs = ps
+        if (changed) saveFmStations(list)
+    }
+
+    /** ±0.1 MHz on the 100 kHz grid */
+    fun fmNudge(dir: Int) {
+        val f = kotlin.math.round(state.value.vfoFrequency / 100e3) * 100e3 + dir * 100e3
+        tune(f.coerceIn(FM_BAND.start, FM_BAND.endInclusive))
+    }
+
+    /**
+     * Seek: the next station standing out in the band shown, else the next page of the band
+     * (wrapping at its ends), until one is found or the whole band was gone through.
+     */
+    fun fmSeek(dir: Int) {
+        fmJob?.cancel()
+        fmJob = viewModelScope.launch {
+            // At most the whole band, page by page, and round again to where it started
+            val page = maxOf(state.value.sampleRate * 0.9, 100e3)
+            repeat(((FM_BAND.endInclusive - FM_BAND.start) / page).toInt() + 2) {
+                val here = state.value.vfoFrequency
+                val seen = Engine.fmStations()
+                val next = if (dir > 0) seen.filter { it > here + 50e3 }.minOrNull() else seen.filter { it < here - 50e3 }.maxOrNull()
+                if (next != null) {
+                    tune(next)
+                    return@launch
+                }
+                val s = state.value
+                val edge = s.centerFrequency + dir * s.sampleRate * 0.45
+                var target = kotlin.math.round((edge + dir * 100e3) / 100e3) * 100e3
+                if (target > FM_BAND.endInclusive) target = FM_BAND.start
+                if (target < FM_BAND.start) target = FM_BAND.endInclusive
+                tune(target)
+                delay(700)
+            }
+        }
+    }
+
+    /** Scans the band page by page: the stations found replace the list (names kept) */
+    fun fmScan() {
+        if (!state.value.playing) return
+        fmJob?.cancel()
+        fmJob = viewModelScope.launch {
+            val back = state.value.vfoFrequency
+            val names = _fmStations.value.associate { kotlin.math.round(it.hz / 100e3).toLong() to it.name }
+            val found = sortedSetOf<Long>()
+            try {
+                _fmScan.value = 0f
+                tune(FM_BAND.start + 100e3)
+                delay(900)
+                while (isActive) {
+                    val s = state.value
+                    Engine.fmStations().forEach { found += kotlin.math.round(it / 100e3).toLong() }
+                    val top = s.centerFrequency + s.sampleRate * 0.45
+                    _fmScan.value = ((top - FM_BAND.start) / (FM_BAND.endInclusive - FM_BAND.start)).toFloat().coerceIn(0f, 1f)
+                    if (top >= FM_BAND.endInclusive || s.sampleRate <= 0) break
+                    // Just past what is shown: the receiver turns a page
+                    tune(minOf(top + 100e3, FM_BAND.endInclusive))
+                    delay(700)
+                }
+                if (found.isNotEmpty()) saveFmStations(found.map { FmStation(it * 100e3, names[it]) })
+            } finally {
+                _fmScan.value = null
+                tune(back)
+            }
         }
     }
 
@@ -891,6 +1010,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
                 // Stop means stop: no scan or station following carries on behind
                 scanJob?.cancel()
                 followJob?.cancel()
+                fmJob?.cancel()
                 armed = false
                 dabAutoPick = false
                 Engine.stop()
@@ -968,6 +1088,7 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
         AppSpace.DRM -> hfBandAt(hz)?.let { it.lo to it.hi }
         AppSpace.LRPT -> 137.0e6 to 138.0e6
         AppSpace.VOR -> 108.0e6 to 118.0e6
+        AppSpace.FM -> FM_BAND.start to FM_BAND.endInclusive
         else -> null
     }
 
@@ -1488,3 +1609,6 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteMemory(m: Memory) = viewModelScope.launch { store.deleteMemory(m.id) }
     fun restoreMemory(m: Memory) = viewModelScope.launch { store.restoreMemory(m) }
 }
+
+/** The FM broadcast band (Hz) */
+val FM_BAND = 87.5e6..108.0e6

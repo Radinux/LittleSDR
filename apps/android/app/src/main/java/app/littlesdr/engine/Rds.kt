@@ -15,6 +15,8 @@ data class RdsInfo(
     val callsign: String = "",
     /** Programme type, e.g. "Pop Music" */
     val pty: String = "",
+    /** The stereo pilot is locked */
+    val stereo: Boolean = false,
 ) {
     val hasData: Boolean get() = ps.isNotBlank() || rt.isNotBlank()
 

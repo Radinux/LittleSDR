@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Public
@@ -73,7 +74,8 @@ enum class AppSpace(val label: String, val icon: ImageVector) {
     LRPT("LRPT", Icons.Default.SatelliteAlt),
     DRM("DRM", Icons.Default.Public),
     ADSB("ADS-B", Icons.Default.Flight),
-    VOR("VOR", Icons.Default.Explore);
+    VOR("VOR", Icons.Default.Explore),
+    FM("FM", Icons.Default.Sensors);
 
     fun accepts(m: Mode): Boolean = when (this) {
         SDR -> !m.isDigital
@@ -82,10 +84,11 @@ enum class AppSpace(val label: String, val icon: ImageVector) {
         LRPT -> m == Mode.LRPT
         ADSB -> m == Mode.ADSB
         VOR -> m == Mode.VOR
+        FM -> m == Mode.WFM
     }
 
     companion object {
-        val menuOrder = listOf(SDR, DAB, DRM, LRPT, ADSB, VOR)
+        val menuOrder = listOf(SDR, FM, DAB, DRM, LRPT, ADSB, VOR)
     }
 }
 

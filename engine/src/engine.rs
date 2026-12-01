@@ -989,7 +989,11 @@ impl Engine {
     /// RDS of the current FM station, in the app's rdsJson format
     pub fn rds_json(&self) -> String {
         match &self.back {
-            Back::Wfm { rds, .. } => rds.info.to_json(rds.active()),
+            // With the stereo pilot's lock (the FM screen's "stereo" light)
+            Back::Wfm { rds, stereo, .. } => {
+                let j = rds.info.to_json(rds.active());
+                format!("{},\"stereo\":{}}}", &j[..j.len() - 1], stereo.locked())
+            }
             _ => crate::rds::RdsInfo::default().to_json(false),
         }
     }

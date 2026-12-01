@@ -276,6 +276,8 @@ object Engine {
     }
 
     suspend fun rds(): RdsInfo = call { RdsInfo.parse(NativeBridge.rdsJson()) }
+    /** FM broadcast stations standing out in the band shown (Hz) */
+    suspend fun fmStations(): List<Double> = call { NativeBridge.fmStations().let { a -> (0 until a.size / 2).map { a[2 * it] } } }
 
     suspend fun digital(): DigitalState = call { DigitalState.parse(NativeBridge.digitalJson()) }
     fun dabSelect(what: String) = post { NativeBridge.dabSelect(what) }
