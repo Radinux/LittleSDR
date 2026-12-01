@@ -156,6 +156,9 @@ impl SpyWide {
 }
 
 impl super::WideSpectrum for SpyWide {
+    fn relative(&self) -> bool {
+        true
+    }
     fn set_view(&self, center: f64, span: f64) {
         *self.view.lock().unwrap() = Some((center, span));
     }

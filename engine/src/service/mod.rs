@@ -372,6 +372,14 @@ impl Service {
             .spawn(move || {
                 let mut out: Vec<Frame> = Vec::new();
                 let mut rows: Vec<Vec<f32>> = Vec::new();
+                // A server spectrum in its own scale (SpyServer) is brought to the local one:
+                // the offset between both where they overlap (median: the noise floor), kept
+                // up to date a few times a second. Until known, the local spectrum is shown.
+                let relative = wf.as_ref().is_some_and(|w| w.relative());
+                let mut cal_fft = DisplayFft::new(1024, 4.0, 2);
+                let mut cal_rows: Vec<Vec<f32>> = Vec::new();
+                let mut cal: Option<f32> = None;
+                let mut last_wide: Option<crate::source::kiwisdr::WfRow> = None;
                 loop {
                     let block = match rx.recv_timeout(Duration::from_millis(200)) {
                         Ok(b) => b,
@@ -386,7 +394,24 @@ impl Service {
                         // The server's own lines (KiwiSDR waterfall), brought to the display's
                         // bins; the frame they cover becomes the display's
                         let wide = wf.as_ref().map(|w| w.take_rows()).unwrap_or_default();
-                        for r in &wide {
+                        if relative {
+                            if let Some(r) = wide.last() {
+                                last_wide = Some(r.clone());
+                            }
+                            cal_rows.clear();
+                            cal_fft.feed(&block.samples, block.rate, &mut cal_rows);
+                            if let (Some(local), Some(r)) = (cal_rows.last(), &last_wide) {
+                                // Noise per bin follows the bin's width: brought to the display
+                                // FFT's bins (the local spectrum it would show)
+                                let bins = 10.0 * (d.fft.size as f32 / local.len() as f32).log10();
+                                if let Some(est) = wide_offset(local, block.center, block.rate, r).map(|e| e - bins) {
+                                    cal = Some(cal.map_or(est, |c| c * 0.8 + est * 0.2));
+                                }
+                            }
+                        }
+                        let shift = if relative { cal } else { Some(0.0) };
+                        for r in wide.iter().filter(|_| shift.is_some()) {
+                            let shift = shift.unwrap_or(0.0);
                             let size = d.fft.size;
                             let n = r.dbm.len();
                             if n < 2 {
@@ -397,7 +422,7 @@ impl Service {
                                     let x = (k as f64 + 0.5) / size as f64 * n as f64 - 0.5;
                                     let i = (x.floor().max(0.0) as usize).min(n - 2);
                                     let f = (x - i as f64).clamp(0.0, 1.0) as f32;
-                                    r.dbm[i] * (1.0 - f) + r.dbm[i + 1] * f
+                                    r.dbm[i] * (1.0 - f) + r.dbm[i + 1] * f + shift
                                 })
                                 .collect();
                             rows.push(row);
@@ -944,6 +969,28 @@ pub fn plan_center(freq: f64, rate: f64, mode: Mode) -> f64 {
     } else {
         freq
     }
+}
+
+/// dB to add to a server spectrum line `r` to match the local one (`local`: a line over
+/// `rate` around `center`): the median difference over the part both cover, the middle 80 %
+/// of the local band (its edges roll off)
+fn wide_offset(local: &[f32], center: f64, rate: f64, r: &crate::source::kiwisdr::WfRow) -> Option<f32> {
+    let n = local.len();
+    if n < 16 || r.dbm.is_empty() || r.bin_hz <= 0.0 {
+        return None;
+    }
+    let mut d: Vec<f32> = (n / 10..n * 9 / 10)
+        .filter_map(|k| {
+            let f = center + ((k as f64 + 0.5) / n as f64 - 0.5) * rate;
+            let x = (f - r.start) / r.bin_hz;
+            (x >= 0.0 && (x as usize) < r.dbm.len()).then(|| local[k] - r.dbm[x as usize])
+        })
+        .collect();
+    if d.len() < n / 4 {
+        return None;
+    }
+    d.sort_by(|a, b| a.total_cmp(b));
+    Some(d[d.len() / 2])
 }
 
 /// Hardware centre once the frequency leaves the band. Stepping along it (joystick, wheel),

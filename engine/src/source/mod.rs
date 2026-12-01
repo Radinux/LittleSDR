@@ -80,6 +80,11 @@ pub trait WideSpectrum: Send + Sync {
     fn set_view(&self, center: f64, span: f64);
     /// Lines received since the last call
     fn take_rows(&self) -> Vec<kiwisdr::WfRow>;
+    /// Levels in the server's own scale (SpyServer), not dBm: the display brings them to the
+    /// local spectrum's by comparing both where they overlap
+    fn relative(&self) -> bool {
+        false
+    }
 }
 
 pub trait Source: Send + 'static {
