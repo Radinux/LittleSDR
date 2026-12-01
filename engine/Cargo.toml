@@ -1,6 +1,7 @@
 [package]
 name = "littlesdr-engine"
-version = "0.1.0"
+# The major is the engine's generation (1: the beta, 2: stable); build.rs counts the rest
+version = "2.0.0"
 edition = "2021"
 description = "LittleSDR SDR engine: sources, DSP chain with live reconfiguration, audio output"
 license = "GPL-3.0-or-later"

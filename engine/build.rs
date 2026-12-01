@@ -64,7 +64,8 @@ fn shaders() {
     }
 }
 
-/// The engine's version, "ajouts.corrections": the features added to it and the fixes made,
+/// The engine's version, "majeure.ajouts.corrections": its generation (the crate's major: 1
+/// the beta, 2 stable), then the features added to it and the fixes made,
 /// counted from its commits at each build (LITTLESDR_ADDITIONS; "+" while changes are not yet
 /// committed), and the commit it is built from (LITTLESDR_COMMIT). Each commit's kind: its
 /// "Moteur: ajout|correction|entretien" trailer, else history.tsv (the commits before the
@@ -120,7 +121,8 @@ fn commit() {
         }
     }
     let dirty = git(&["status", "--porcelain", "--", "."]).is_some_and(|s| !s.trim().is_empty());
-    let version = if any { format!("{adds}.{fixes}{}", if dirty { "+" } else { "" }) } else { String::new() };
+    let major = env!("CARGO_PKG_VERSION_MAJOR");
+    let version = if any { format!("{major}.{adds}.{fixes}{}", if dirty { "+" } else { "" }) } else { String::new() };
     println!("cargo:rustc-env=LITTLESDR_COMMIT={hash}");
     println!("cargo:rustc-env=LITTLESDR_ADDITIONS={version}");
     if let Some(g) = git(&["rev-parse", "--git-dir"]) {

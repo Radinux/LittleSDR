@@ -1,6 +1,6 @@
 # Additions to the engine before commit trailers: commit, kind (ajout = feature, correction = fix,
 # entretien = maintenance, not counted), subject. Since then each engine commit says it in a
-# "Moteur: ajout|correction|entretien" trailer. The engine's version is ajouts.corrections (build.rs).
+# "Moteur: ajout|correction|entretien" trailer. The engine's version is majeure.ajouts.corrections (build.rs).
 499b563	ajout	LittleSDR Engine séparé de l'app : sa propre version (nombre d'ajouts faits au moteur), réglages en deux parties
 c16dd47	ajout	Espace FM : radio FM façon autoradio (RDS, stéréo, recherche, stations, spectre de la bande)
 5695fcf	correction	SpyServer : spectre du serveur ramené à l'échelle du spectre local (waterfall uniformément bleu, courbe invisible)
