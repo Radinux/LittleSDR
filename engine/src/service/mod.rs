@@ -413,7 +413,7 @@ impl Service {
                                 }
                             }
                         }
-                        let shift = if relative { cal } else { Some(0.0) };
+                        let shift = if relative { cal } else { wf.as_ref().map(|w| w.shift_db()) };
                         for r in wide.iter().filter(|_| shift.is_some()) {
                             let shift = shift.unwrap_or(0.0);
                             let size = d.fft.size;

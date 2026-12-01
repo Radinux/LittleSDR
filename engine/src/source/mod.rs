@@ -87,6 +87,10 @@ pub trait WideSpectrum: Send + Sync {
     fn relative(&self) -> bool {
         false
     }
+    /// dB added to its levels to show them (when not `relative`)
+    fn shift_db(&self) -> f32 {
+        0.0
+    }
     /// Starts a scan of the band by the hardware (a tuner): false when it has none
     fn scan(&self) -> bool {
         false

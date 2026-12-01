@@ -404,6 +404,13 @@ impl KiwiWaterfall {
 }
 
 impl super::WideSpectrum for KiwiWaterfall {
+    /// Its dBm sit below the display's range (HF noise floor near -115 dBm): raised so the
+    /// floor falls near -100, dark at the bottom of the default range (-110 … -30) with the
+    /// signals standing out, as the local spectrum looked. A fixed shift: the 12 kHz stream it
+    /// could be compared to rides the server's AGC, so its level drifts
+    fn shift_db(&self) -> f32 {
+        15.0
+    }
     fn set_view(&self, center: f64, span: f64) {
         KiwiWaterfall::set_view(self, center, span)
     }
