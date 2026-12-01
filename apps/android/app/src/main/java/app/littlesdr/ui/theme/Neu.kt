@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.ButtonColors
@@ -59,6 +60,31 @@ import androidx.compose.ui.unit.dp
 /** The colour of the panel the controls sit on (their material and their shadows' base) */
 val LocalNeuSurface = compositionLocalOf<Color?> { null }
 
+/**
+ * Room the raised shadows need around a button (offset + blur, at most 5 + 5.5 dp): what a
+ * container that clips (scroll, card) must leave between its edge and the buttons inside.
+ */
+val NEU_ROOM = 12.dp
+
+/**
+ * For a scrolling row or column of neumorphic buttons: its clip reaches [room] beyond its
+ * place on each side (into the parent's padding), and its content is padded back by as
+ * much, so the buttons stay where they were but their shadows are no longer cut. The parent
+ * must not clip within that room.
+ */
+fun Modifier.bleed(horizontal: Dp = NEU_ROOM, vertical: Dp = NEU_ROOM): Modifier = layout { m, c ->
+    val h = horizontal.roundToPx()
+    val v = vertical.roundToPx()
+    val grown = c.copy(
+        minWidth = c.minWidth + 2 * h,
+        maxWidth = if (c.hasBoundedWidth) c.maxWidth + 2 * h else c.maxWidth,
+        minHeight = c.minHeight + 2 * v,
+        maxHeight = if (c.hasBoundedHeight) c.maxHeight + 2 * v else c.maxHeight,
+    )
+    val p = m.measure(grown)
+    layout((p.width - 2 * h).coerceAtLeast(0), (p.height - 2 * v).coerceAtLeast(0)) { p.place(-h, -v) }
+}
+
 @Composable
 fun neuSurface(): Color = LocalNeuSurface.current ?: MaterialTheme.colorScheme.surfaceContainerLow
 
@@ -87,7 +113,8 @@ fun Modifier.neu(shape: Shape, pressed: Boolean = false, surface: Color = neuSur
     val dishDark = Color.Black.copy(alpha = if (night) 0.22f else 0.07f)
     val dishLight = Color.White.copy(alpha = if (night) 0.07f else 0.45f)
     return drawWithCache {
-        val d = (minOf(size.width, size.height) * 0.08f).coerceIn(2.dp.toPx(), 6.dp.toPx())
+        // Offset d and blur 1.1 d: at most ~11.5 dp around the button, within NEU_ROOM
+        val d = (minOf(size.width, size.height) * 0.08f).coerceIn(2.dp.toPx(), 5.dp.toPx())
         val path = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
         // Everything outside the shape: shifted, its blurred edge falls inside (inner shadow)
         val frame = Path().apply {

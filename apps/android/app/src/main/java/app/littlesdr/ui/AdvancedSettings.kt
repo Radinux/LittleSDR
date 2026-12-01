@@ -51,7 +51,7 @@ private fun OptionCard(title: String, content: @Composable () -> Unit) {
             modifier = Modifier.padding(start = 4.dp))
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(app.littlesdr.ui.INNER_CORNER),
         ) {
             Column(Modifier.padding(vertical = 8.dp)) { content() }
         }
@@ -73,7 +73,7 @@ private fun SwitchRow(title: String, subtitle: String?, checked: Boolean, enable
 private fun <T> ChoiceRow(title: String, options: List<Pair<T, String>>, selected: T, enabled: Boolean = true, onSelect: (T) -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             options.forEach { (v, label) ->
                 FilterChip(selected = v == selected, onClick = { onSelect(v) }, label = { Text(label) }, enabled = enabled)
             }

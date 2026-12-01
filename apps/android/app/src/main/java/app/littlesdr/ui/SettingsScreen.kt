@@ -1,5 +1,6 @@
 package app.littlesdr.ui
 
+import app.littlesdr.ui.theme.NEU_ROOM
 import app.littlesdr.ui.components.EvenGrid
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
@@ -71,6 +72,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Waves
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.littlesdr.ui.theme.neu
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.littlesdr.data.Appearance
 import app.littlesdr.data.DisplaySettings
@@ -80,15 +91,52 @@ import app.littlesdr.ui.theme.ReadoutStyle
 import app.littlesdr.ui.theme.dynamicColorAvailable
 import kotlin.math.roundToInt
 
+/** The settings, by subject: one category shown at a time */
+private enum class SettingsCategory(val label: String, val icon: ImageVector) {
+    RECEPTION("Réception", Icons.Default.Tune),
+    DISPLAY("Affichage", Icons.Default.Waves),
+    APPEARANCE("Apparence", Icons.Default.Palette),
+    OPERATOR("Opérateur", Icons.Default.Person),
+    ONLINE("En ligne", Icons.Default.CloudDownload),
+    ABOUT("À propos", Icons.Default.Info),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
     val data by vm.data.collectAsStateWithLifecycle()
-    val appearance = data.appearance
-    val display = data.display
     val adv by vm.advanced.collectAsStateWithLifecycle()
     val playing by remember { derivedStateOf { vm.state.value.playing } }
     LaunchedEffect(Unit) { vm.refreshAdvanced() }
+    var category by rememberSaveable { mutableStateOf(SettingsCategory.RECEPTION) }
+
+    val content: @Composable () -> Unit = {
+        when (category) {
+            SettingsCategory.RECEPTION -> {
+                DemodSection(adv.demod, vm::setOption, vm::setOption)
+                InputSection(adv.input, playing, vm::setOption, vm::setOption)
+            }
+            SettingsCategory.DISPLAY -> {
+                SpectrumSection(data.display) { vm.setDisplay(it) }
+                BandPlanSection(data.display) { vm.setDisplay(it) }
+                FftSection(adv.fft, vm::setOption, vm::setOption)
+            }
+            SettingsCategory.APPEARANCE -> {
+                AppearanceSection(data.appearance) { vm.setAppearance(it) }
+                PaletteSection(data.display) { vm.setDisplay(it) }
+            }
+            SettingsCategory.OPERATOR -> {
+                val locating by vm.locating.collectAsStateWithLifecycle()
+                OperatorSection(adv.operator, data.operator.autoLocator, locating, vm::setOptionString, vm::setAutoLocator)
+            }
+            SettingsCategory.ONLINE -> {
+                val eibiStatus by vm.eibiStatus.collectAsStateWithLifecycle()
+                EiBiSection(eibiStatus.season, eibiStatus.count, eibiStatus.updated, eibiStatus.updating) { vm.updateEibi() }
+                LogosSection()
+            }
+            SettingsCategory.ABOUT -> AboutSection()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -102,47 +150,82 @@ fun SettingsScreen(vm: RadioViewModel, onBack: () -> Unit) {
         },
         containerColor = MaterialTheme.colorScheme.surface,
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            // Landscape: two columns, appearance + display | receiver; portrait: one column
-            val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
-            val left = @Composable {
-                AppearanceSection(appearance) { vm.setAppearance(it) }
-                SpectrumSection(display) { vm.setDisplay(it) }
-                BandPlanSection(display) { vm.setDisplay(it) }
-                FftSection(adv.fft, vm::setOption, vm::setOption)
-            }
-            val right = @Composable {
-                DemodSection(adv.demod, vm::setOption, vm::setOption)
-                InputSection(adv.input, playing, vm::setOption, vm::setOption)
-                val eibiStatus by vm.eibiStatus.collectAsStateWithLifecycle()
-                EiBiSection(eibiStatus.season, eibiStatus.count, eibiStatus.updated, eibiStatus.updating) { vm.updateEibi() }
-                val locating by vm.locating.collectAsStateWithLifecycle()
-                OperatorSection(adv.operator, data.operator.autoLocator, locating, vm::setOptionString, vm::setAutoLocator)
-                LogosSection()
-                AboutSection()
-            }
-            val frame = Modifier
-                .widthIn(max = 1200.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = if (portrait) 16.dp else 24.dp, vertical = 8.dp)
-            if (portrait) Column(frame, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                // The receiver's settings first: those are the ones changed while listening
-                right()
-                left()
-                Spacer(Modifier.height(16.dp))
-            } else Row(frame, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    left()
-                    Spacer(Modifier.height(16.dp))
+        val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+        run {
+            if (portrait) {
+                // Portrait: the categories on top (two even columns: whole names even with large
+                // text), the chosen one scrolls below
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    EvenGrid(
+                        SettingsCategory.entries, minCell = 150.dp, hGap = 10.dp, vGap = 10.dp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                    ) { c, mod ->
+                        CategoryPill(c, c == category, mod) { category = c }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 16.dp, vertical = NEU_ROOM),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        content()
+                        Spacer(Modifier.height(16.dp))
+                    }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    right()
-                    Spacer(Modifier.height(16.dp))
+            } else {
+                // Landscape: the categories in a column on the left, the chosen one on the right
+                Row(
+                    Modifier.fillMaxSize().padding(padding).windowInsetsPadding(WindowInsets.navigationBars),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    Column(
+                        Modifier.width(210.dp).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = NEU_ROOM, top = NEU_ROOM, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        SettingsCategory.entries.forEach { c ->
+                            CategoryPill(c, c == category, Modifier.fillMaxWidth(), start = true) { category = c }
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Column(
+                            Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(end = 24.dp, top = NEU_ROOM),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            content()
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+/** A category: raised pill, pressed in (accent colour) when shown */
+@Composable
+private fun CategoryPill(c: SettingsCategory, selected: Boolean, modifier: Modifier, start: Boolean = false, onClick: () -> Unit) {
+    val pill = RoundedCornerShape(50)
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            // On the screen's background, not a card's: its shadows come from that colour
+            .neu(pill, pressed = selected, surface = MaterialTheme.colorScheme.surface)
+            .clip(pill)
+            .background(MaterialTheme.colorScheme.surface)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        horizontalArrangement = if (start) Arrangement.Start else Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(c.icon, null, Modifier.size(18.dp), tint = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(c.label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
     }
 }
 
@@ -153,7 +236,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             modifier = Modifier.padding(start = 4.dp))
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(INNER_CORNER),
         ) {
             Column(Modifier.padding(vertical = 8.dp)) { content() }
         }
@@ -253,16 +336,6 @@ private fun AppearanceSection(a: Appearance, onChange: (Appearance) -> Unit) {
 @Composable
 private fun SpectrumSection(d: DisplaySettings, onChange: (DisplaySettings) -> Unit) {
     Section("Spectre et waterfall") {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingLabel("Palette du waterfall")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Palette.entries.forEach { p ->
-                    PaletteTile(p, selected = d.palette == p.ordinal) { onChange(d.copy(palette = p.ordinal)) }
-                }
-            }
-        }
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-
         // dB range (applied when the finger lifts: avoids rewriting the store on every move)
         var range by remember(d.dbMin, d.dbMax) { mutableStateOf(d.dbMin..d.dbMax) }
         Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
@@ -296,6 +369,18 @@ private fun SpectrumSection(d: DisplaySettings, onChange: (DisplaySettings) -> U
             TextButton(onClick = {
                 onChange(DisplaySettings(palette = d.palette, bandPlan = d.bandPlan, ituRegion = d.ituRegion))
             }) { Text("Valeurs par défaut") }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Waterfall palette
+
+@Composable
+private fun PaletteSection(d: DisplaySettings, onChange: (DisplaySettings) -> Unit) {
+    Section("Palette du waterfall") {
+        // Even columns of compact tiles: three or four across in portrait instead of one
+        EvenGrid(Palette.entries, minCell = 84.dp, hGap = 8.dp, vGap = 8.dp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { p, mod ->
+            PaletteTile(p, selected = d.palette == p.ordinal, modifier = mod) { onChange(d.copy(palette = p.ordinal)) }
         }
     }
 }
@@ -345,11 +430,10 @@ private fun BandPlanSection(d: DisplaySettings, onChange: (DisplaySettings) -> U
 }
 
 @Composable
-private fun PaletteTile(p: Palette, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
+private fun PaletteTile(p: Palette, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(INNER_CORNER)
     Column(
-        Modifier
-            .width(150.dp)
+        modifier
             .clip(shape)
             .border(
                 width = if (selected) 2.dp else 1.dp,
@@ -363,13 +447,13 @@ private fun PaletteTile(p: Palette, selected: Boolean, onClick: () -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(28.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .height(22.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(Brush.horizontalGradient(p.stops())),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Text(p.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.weight(1f).basicMarquee())
+            if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
         }
     }
 }

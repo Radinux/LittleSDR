@@ -1,5 +1,7 @@
 package app.littlesdr.ui
 
+import app.littlesdr.ui.theme.bleed
+import app.littlesdr.ui.theme.NEU_ROOM
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -231,7 +233,7 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
                 decoder()
                 // The bands on one line that scrolls
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().bleed().horizontalScroll(rememberScrollState()).padding(NEU_ROOM),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Ft8Bands.FT8.forEach { (band, hz) -> bandChip(band, hz) }
@@ -242,7 +244,7 @@ fun Ft8Screen(vm: RadioViewModel, onBack: () -> Unit) {
             Row(frame.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // ---- controls
                 Column(
-                    Modifier.widthIn(max = 300.dp).weight(0.38f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    Modifier.widthIn(max = 300.dp).weight(0.38f).fillMaxHeight().bleed().verticalScroll(rememberScrollState()).padding(NEU_ROOM),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     decoder()

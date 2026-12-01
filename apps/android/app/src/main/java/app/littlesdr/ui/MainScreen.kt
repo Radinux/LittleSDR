@@ -1,5 +1,7 @@
 package app.littlesdr.ui
 
+import app.littlesdr.ui.theme.bleed
+import app.littlesdr.ui.theme.NEU_ROOM
 import app.littlesdr.ui.PanelCorners
 import app.littlesdr.ui.INNER_CORNER
 import androidx.compose.runtime.CompositionLocalProvider
@@ -403,7 +405,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                             Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = NEU_ROOM),
                         ) {
                             TopRow(
                                 source = selectedSource,
@@ -534,7 +536,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
                                 Text("Récepteur", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { showSource = false }) { Icon(Icons.Default.Close, "Fermer") }
                             }
-                            Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) { sourcePanel() }
+                            Column(Modifier.padding(horizontal = 20.dp).bleed().verticalScroll(rememberScrollState()).padding(NEU_ROOM)) { sourcePanel() }
                         }
                         }
                     }
@@ -544,7 +546,7 @@ fun MainScreen(vm: RadioViewModel, onOpenSettings: () -> Unit, onOpenFt8: () -> 
             if (audioSheet) {
                 ModalBottomSheet(onDismissRequest = { audioSheet = false }) {
                     Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = NEU_ROOM, bottom = 24.dp),
                     ) {
                         Text("Audio", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
                         audioControls()

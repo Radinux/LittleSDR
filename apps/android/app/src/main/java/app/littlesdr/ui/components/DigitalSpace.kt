@@ -1,5 +1,6 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.theme.NEU_ROOM
 import app.littlesdr.ui.theme.pillBorder
 import app.littlesdr.engine.SmAction
 import app.littlesdr.engine.SmWidget
@@ -562,7 +563,7 @@ internal fun ChannelGridSheet(frequency: Double, found: Map<String, String>, onP
     val here = dabChannelAt(frequency)?.name
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = NEU_ROOM, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (found.isNotEmpty()) {
@@ -738,7 +739,7 @@ internal fun BandGridSheet(frequency: Double, onPick: (Double) -> Unit, onDismis
     val here = hfBandAt(frequency)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = NEU_ROOM, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Bandes de radiodiffusion", style = MaterialTheme.typography.titleSmall)

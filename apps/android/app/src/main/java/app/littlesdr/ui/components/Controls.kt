@@ -1,5 +1,7 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.theme.bleed
+import app.littlesdr.ui.theme.NEU_ROOM
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
@@ -501,7 +503,7 @@ fun GainControls(widgets: List<SmWidget>, onAction: (SmAction) -> Unit) {
             }
         }
         if (agc.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.bleed().horizontalScroll(rememberScrollState()).padding(NEU_ROOM), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 agc.forEach { c ->
                     FilterChip(
                         selected = c.value,

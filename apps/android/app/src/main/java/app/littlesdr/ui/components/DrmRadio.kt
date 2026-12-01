@@ -1,5 +1,8 @@
 package app.littlesdr.ui.components
 
+import androidx.compose.foundation.layout.PaddingValues
+import app.littlesdr.ui.theme.bleed
+import app.littlesdr.ui.theme.NEU_ROOM
 import app.littlesdr.ui.INNER_CORNER
 import app.littlesdr.ui.theme.pillBorder
 import androidx.compose.runtime.produceState
@@ -338,7 +341,8 @@ private fun DrmTuning(
                 columns = GridCells.Adaptive(150.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth().bleed(),
+                contentPadding = PaddingValues(NEU_ROOM),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("À l'antenne maintenant") }
                 if (onAir.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {

@@ -1,5 +1,7 @@
 package app.littlesdr.ui.components
 
+import app.littlesdr.ui.theme.bleed
+import app.littlesdr.ui.theme.NEU_ROOM
 import app.littlesdr.ui.INNER_CORNER
 import app.littlesdr.ui.theme.pillBorder
 import androidx.compose.animation.Crossfade
@@ -378,7 +380,8 @@ private fun KnownStations(
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
-        modifier = modifier,
+        modifier = modifier.bleed(),
+        contentPadding = PaddingValues(NEU_ROOM),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -434,7 +437,8 @@ private fun SearchResults(
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
-        modifier = modifier,
+        modifier = modifier.bleed(),
+        contentPadding = PaddingValues(NEU_ROOM),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -466,8 +470,8 @@ private fun PresetGrid(d: DigitalState, playing: Boolean, onService: (DabService
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(150.dp),
-        modifier = modifier,
-        contentPadding = PaddingValues(bottom = 4.dp),
+        modifier = modifier.bleed(),
+        contentPadding = PaddingValues(NEU_ROOM),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
