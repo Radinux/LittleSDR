@@ -44,6 +44,11 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.6.2" date="2026-12-02">
+      <description>
+        <p>First Linux desktop release: FM, DAB+, DRM, LRPT, ADS-B and VOR spaces; FT8 / FT4, RTTY, Morse, SSTV and M17; a welcome screen that checks the system.</p>
+      </description>
+    </release>
     <release version="1.6.1" date="2026-12-02">
       <description>
         <p>Desktop: FM, ADS-B and VOR spaces, M17, FT8 / FT4, RTTY, Morse and SSTV decoders.</p>

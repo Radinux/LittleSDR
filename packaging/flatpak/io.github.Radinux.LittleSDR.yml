@@ -65,7 +65,7 @@ modules:
       env:
         CARGO_HOME: /run/build/littlesdr/cargo
         # No git history in the build: the engine is told its version
-        LITTLESDR_VERSION: 2.67.19
+        LITTLESDR_VERSION: 2.67.20
     build-commands:
       - cargo --offline fetch --manifest-path apps/desktop/Cargo.toml --verbose
       - cargo --offline build --release --manifest-path apps/desktop/Cargo.toml
@@ -76,5 +76,5 @@ modules:
     sources:
       - type: git
         url: https://github.com/Radinux/LittleSDR.git
-        tag: v1.6.1
+        tag: v1.6.2
       - cargo-sources.json
