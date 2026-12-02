@@ -118,7 +118,9 @@ Un bouton, toujours en haut à droite, change d'interface et de récepteur.
 
 ## 📥 Installation
 
-Télécharge le dernier APK dans les [**Releases**](../../releases) et installe-le. Branche ton récepteur en OTG : l'app propose de s'ouvrir et sélectionne la source toute seule.
+**Android** : télécharge le dernier APK dans les [**Releases**](../../releases) et installe-le. Branche ton récepteur en OTG : l'app propose de s'ouvrir et sélectionne la source toute seule.
+
+**Linux (bêta)** : l'archive `.tar.gz` ou le Flatpak des mêmes Releases, voir [plus bas](#-linux-bêta).
 
 > Les versions jusqu'à la 1.2.0 étaient signées avec une clé de développement. Pour passer à une version signée avec la clé de publication, désinstalle une fois l'ancienne (les réglages sont perdus).
 
@@ -153,17 +155,19 @@ cargo test --release
 cargo run --release -- --help
 ```
 
-## 🐧 Prototype Linux
+## 🐧 Linux (bêta)
 
-Le même moteur sur le bureau, avec une interface egui : spectre et cascade (clic pour accorder), modes, réglages du récepteur, stations DAB+, RDS, DRM. Son par PipeWire / ALSA.
+> **Version bêta** : l'app de bureau est jeune. Elle a les mêmes espaces et décodeurs que l'app Android, mais son interface est encore en chantier. Les retours sont bienvenus dans les [issues](../../issues).
 
-```sh
-cd apps/desktop
-cargo run --release                                   # source et fréquence gardées d'une fois sur l'autre
-cargo run --release -- --file capture.wav --mode 8    # un enregistrement IQ, en DAB+
-```
+Le même moteur sur le bureau : espaces SDR, FM, DAB+, DRM, LRPT, ADS-B et VOR, décodeurs FT8 / FT4, RTTY, Morse, SSTV et M17, tous les récepteurs du moteur. Au premier lancement, un écran vérifie le système et donne la commande pour installer ce qui manque.
 
-Options : `--file <iq.wav>`, `--mode <0-10>` (NFM, WFM, AM, DSB, USB, CW, LSB, RAW, DAB+, DRM, LRPT), `--no-audio`. Les réglages vont dans `~/.local/share/littlesdr`. Il faut `libfaad` (paquet `faad2`) et, pour le RTL-SDR en USB, `librtlsdr`.
+**Installer** (dans les [**Releases**](../../releases)) :
+- `LittleSDR-<version>-linux-x86_64.tar.gz` : décompresse-le, puis `./install.sh` (sans root) l'ajoute au menu des applications.
+- `LittleSDR-<version>.flatpak` : `flatpak install --user LittleSDR-<version>.flatpak` (tout est inclus).
+
+**Construire** depuis le dépôt : `./build.sh` fait l'archive, `./build.sh --install` l'installe, `./build.sh --flatpak` fait le Flatpak.
+
+Options : `--space sdr|fm|dab|drm|lrpt|adsb|vor`, `--file <iq.wav>`, `--mode <0-13>`, `--welcome` (l'écran de bienvenue), `--no-audio`. Les réglages vont dans `~/.local/share/littlesdr`.
 
 ## 🧩 Architecture
 
