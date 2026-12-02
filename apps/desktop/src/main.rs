@@ -6,6 +6,7 @@
 
 mod decoders;
 mod geo;
+mod neu;
 mod spaces;
 mod welcome;
 
@@ -102,15 +103,17 @@ fn window_icon(ui: &mut egui::Ui, kind: u8, full: bool) -> egui::Response {
     r
 }
 
-/// A rounded card, as the Android panels
+/// The fine outline of the Android panels
+const OUTLINE: Color32 = Color32::from_rgb(0x34, 0x32, 0x3b);
+
+/// A rounded card, as the Android panels: its surface and a fine outline
 fn card<R>(ui: &mut egui::Ui, fill: Color32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    egui::Frame::default().fill(fill).corner_radius(24.0).inner_margin(18.0).show(ui, add).inner
+    egui::Frame::default().fill(fill).stroke(Stroke::new(1.0_f32, OUTLINE)).corner_radius(24.0).inner_margin(18.0).show(ui, add).inner
 }
 
-/// A pill that can be selected (modes, tabs): amber container when on
+/// A pill that can be selected (modes, tabs…): in relief, sunk in the accent colour when on
 fn pill(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
-    let t = RichText::new(text).color(if on { ON_CONTAINER } else { Color32::from_gray(225) });
-    ui.add(egui::Button::new(t).fill(if on { PRIMARY_CONTAINER } else { SURFACE_HIGH }).corner_radius(18.0).min_size(Vec2::new(0.0, 36.0)))
+    neu::button(ui, RichText::new(text), on, Vec2::new(0.0, 38.0), AMBER)
 }
 
 /// The tuned frequency as on the phone: 0.100.000.000, leading zeros dimmed
@@ -905,12 +908,12 @@ impl App {
                     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left), |ui| {
                         // Frequency, play, modes
                         ui.horizontal(|ui| {
-                            ui.label(frequency_job(st[0], 30.0));
+                            // The frequency is the centrepiece, as on the phone
+                            let size = (ui.available_width() / 9.5).clamp(30.0, 46.0);
+                            ui.label(frequency_job(st[0], size));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let playing = st[7] != 0.0;
-                                let (fill, icon) = if playing { (PRIMARY_CONTAINER, "⏹") } else { (AMBER, "▶") };
-                                let b = egui::Button::new(RichText::new(icon).size(22.0).color(if playing { ON_CONTAINER } else { Color32::BLACK })).fill(fill).corner_radius(26.0).min_size(Vec2::splat(52.0));
-                                if ui.add(b).on_hover_text(if playing { "Arrêter" } else { "Écouter" }).clicked() {
+                                if neu::play(ui, playing, AMBER).on_hover_text(if playing { "Arrêter" } else { "Écouter" }).clicked() {
                                     self.toggle_play(playing);
                                 }
                             });
@@ -985,14 +988,14 @@ impl App {
                     ui.add_space(6.0);
                     for (sp, name) in Space::ALL {
                         let on = self.space == sp;
-                        let b = egui::Button::new(RichText::new(name).size(15.0).strong().color(if on { ON_CONTAINER } else { Color32::from_gray(225) }))
-                            .fill(if on { PRIMARY_CONTAINER } else { SURFACE_HIGH })
-                            .corner_radius(18.0)
-                            .min_size(Vec2::new(0.0, 52.0));
-                        if ui.add(b).clicked() {
-                            chosen = Some(sp);
-                        }
-                        ui.add_space(4.0);
+                        // Narrower than the list: the scroll area clips, the shadows need room
+                        let w = ui.available_width() - 16.0;
+                        ui.vertical_centered(|ui| {
+                            if neu::button(ui, RichText::new(name).size(15.0).strong(), on, Vec2::new(w, 52.0), AMBER).clicked() {
+                                chosen = Some(sp);
+                            }
+                        });
+                        ui.add_space(8.0);
                     }
                     ui.add_space(6.0);
                 });
@@ -1212,11 +1215,13 @@ impl App {
         let rect = resp.rect;
         painter.rect_filled(rect, 4.0, Color32::from_rgb(14, 15, 24));
         let span = (self.db_max - self.db_min).max(1.0);
-        for db in ((self.db_min as i32 / 10 * 10)..=(self.db_max as i32)).step_by(10) {
+        // A dB line every 10, 20 or 30 dB: at least 22 px apart, the label at the right
+        let step = [10, 20, 30, 50].into_iter().find(|s| *s as f32 / span * rect.height() >= 22.0).unwrap_or(50);
+        for db in ((self.db_min as i32 / step * step)..=(self.db_max as i32)).step_by(step as usize) {
             let y = rect.bottom() - (db as f32 - self.db_min) / span * rect.height();
-            if y > rect.top() && y < rect.bottom() {
-                painter.hline(rect.x_range(), y, Stroke::new(1.0_f32, Color32::from_gray(40)));
-                painter.text(Pos2::new(rect.left() + 4.0, y - 2.0), egui::Align2::LEFT_BOTTOM, format!("{db}"), egui::FontId::monospace(10.0), Color32::GRAY);
+            if y > rect.top() + 8.0 && y < rect.bottom() - 14.0 {
+                painter.hline(rect.x_range(), y, Stroke::new(1.0_f32, Color32::from_gray(34)));
+                painter.text(Pos2::new(rect.right() - 6.0, y - 2.0), egui::Align2::RIGHT_BOTTOM, format!("{db} dB"), egui::FontId::proportional(11.0), Color32::from_gray(120));
             }
         }
         let (center, rate, freq, bw) = (st[1], st[2].max(1.0), st[0], st[4]);
@@ -1232,14 +1237,26 @@ impl App {
             painter.text(Pos2::new(x + 2.0, rect.bottom() - 2.0), egui::Align2::LEFT_BOTTOM, format!("{:.3}", f / 1e6), egui::FontId::monospace(10.0), Color32::GRAY);
             f += step;
         }
-        if !self.trace.is_empty() {
+        if !self.trace.is_empty() && st[7] != 0.0 {
             let pts: Vec<Pos2> = self
                 .trace
                 .iter()
                 .enumerate()
                 .map(|(x, v)| Pos2::new(rect.left() + x as f32 * rect.width() / self.trace.len() as f32, rect.bottom() - ((v - self.db_min) / span).clamp(0.0, 1.0) * rect.height()))
                 .collect();
-            painter.add(egui::Shape::line(pts, Stroke::new(1.4_f32, AMBER)));
+            // Filled under the curve, the accent fading toward the bottom
+            let mut mesh = egui::Mesh::default();
+            for (i, p) in pts.iter().enumerate() {
+                mesh.colored_vertex(*p, Color32::from_rgba_unmultiplied(246, 179, 85, 70));
+                mesh.colored_vertex(Pos2::new(p.x, rect.bottom()), Color32::from_rgba_unmultiplied(246, 179, 85, 4));
+                if i > 0 {
+                    let k = (2 * i) as u32;
+                    mesh.add_triangle(k - 2, k - 1, k);
+                    mesh.add_triangle(k - 1, k + 1, k);
+                }
+            }
+            painter.add(egui::Shape::mesh(mesh));
+            painter.add(egui::Shape::line(pts, Stroke::new(1.5_f32, AMBER)));
         }
         let mode = st[6] as usize;
         let (lo, hi) = match mode {
@@ -1264,6 +1281,9 @@ impl App {
             wpainter.image(t.id(), wresp.rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
         wpainter.vline(fx(freq), wresp.rect.y_range(), Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(246, 179, 85, 160)));
+        if st[7] == 0.0 {
+            wpainter.text(wresp.rect.center(), egui::Align2::CENTER_CENTER, "Appuie sur ▶ pour écouter", egui::FontId::proportional(16.0), Color32::from_gray(110));
+        }
         // Mouse: click tunes, wheel zooms around the pointer, drag pans
         for r in [&resp, &wresp] {
             if let Some(p) = r.interact_pointer_pos().filter(|_| r.clicked()) {
