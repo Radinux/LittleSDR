@@ -18,7 +18,8 @@ struct Lib {
     pkg: [&'static str; 4],
 }
 
-const LIBS: [Lib; 6] = [
+const LIBS: [Lib; 7] = [
+    Lib { file: "librtlsdr.so", what: "clés RTL-SDR en USB", needed: true, pkg: ["rtl-sdr", "rtl-sdr", "rtl-sdr", "rtl-sdr"] },
     Lib { file: "libfaad.so", what: "son du DAB+ et du DRM", needed: true, pkg: ["faad2", "libfaad2", "faad2-libs", "libfaad2"] },
     Lib { file: "libairspy.so", what: "récepteurs Airspy R2 / Mini", needed: false, pkg: ["airspy", "airspy", "airspyone_host", "airspy"] },
     Lib { file: "libairspyhf.so", what: "récepteur Airspy HF+", needed: false, pkg: ["airspyhf", "airspyhf", "airspyhf", "airspyhf"] },
@@ -77,7 +78,8 @@ impl Welcome {
     pub fn new() -> Welcome {
         let flatpak = std::env::var_os("FLATPAK_ID").is_some();
         let known = known_libs();
-        let libs = (0..LIBS.len()).map(|i| (i, flatpak && i == 0 || known.contains(LIBS[i].file))).collect();
+        // The Flatpak carries librtlsdr and libfaad
+        let libs = (0..LIBS.len()).map(|i| (i, flatpak && i <= 1 || known.contains(LIBS[i].file))).collect();
         let exe = std::env::current_exe().ok().map(|p| p.display().to_string()).unwrap_or_default();
         let home = std::env::var("HOME").unwrap_or_default();
         let installed = flatpak || exe.starts_with("/usr/") || exe.starts_with(&format!("{home}/.local/bin")) || std::path::Path::new(&format!("{home}/.local/share/applications/{ID}.desktop")).exists();
@@ -88,7 +90,8 @@ impl Welcome {
     fn command(&self, with_optional: bool) -> Option<String> {
         let (k, cmd) = self.distro?;
         let mut pkgs: Vec<&str> = self.libs.iter().filter(|(i, ok)| !ok && (with_optional || LIBS[*i].needed)).map(|(i, _)| LIBS[*i].pkg[k]).collect();
-        if !self.udev && !self.flatpak {
+        // The udev rules come with the rtl-sdr package (once in the list)
+        if !self.udev && !self.flatpak && !pkgs.contains(&"rtl-sdr") {
             pkgs.insert(0, "rtl-sdr");
         }
         (!pkgs.is_empty()).then(|| format!("{cmd} {}", pkgs.join(" ")))
@@ -261,13 +264,20 @@ mod tests {
     }
 
     #[test]
+    fn rtlsdr_once() {
+        // librtlsdr and the udev rules missing: one rtl-sdr package
+        let w = with(&[0], false, 0, "sudo pacman -S --needed");
+        assert_eq!(w.command(false).as_deref(), Some("sudo pacman -S --needed rtl-sdr"));
+    }
+
+    #[test]
     fn commands_for_what_is_missing() {
         // faad2 and HackRF missing, no udev rules, on Arch
-        let w = with(&[0, 3], false, 0, "sudo pacman -S --needed");
+        let w = with(&[1, 4], false, 0, "sudo pacman -S --needed");
         assert_eq!(w.command(false).as_deref(), Some("sudo pacman -S --needed rtl-sdr faad2"));
         assert_eq!(w.command(true).as_deref(), Some("sudo pacman -S --needed rtl-sdr faad2 hackrf"));
         // Only an option missing, on Debian: nothing essential
-        let w = with(&[5], true, 1, "sudo apt install");
+        let w = with(&[6], true, 1, "sudo apt install");
         assert_eq!(w.command(false), None);
         assert_eq!(w.command(true).as_deref(), Some("sudo apt install codec2"));
         // Everything there
