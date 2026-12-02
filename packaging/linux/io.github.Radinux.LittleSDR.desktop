@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=LittleSDR
+GenericName=Software-defined radio receiver
+GenericName[fr]=Récepteur radio logicielle
+Comment=Listen to FM, DAB+, DRM, shortwave, aircraft, FT8 with an SDR receiver
+Comment[fr]=Écouter la FM, le DAB+, le DRM, les ondes courtes, les avions, le FT8 avec un récepteur SDR
+Exec=littlesdr-desktop
+Icon=io.github.Radinux.LittleSDR
+Terminal=false
+Categories=AudioVideo;Audio;HamRadio;
+Keywords=SDR;radio;RTL-SDR;DAB;DRM;FM;ADS-B;FT8;KiwiSDR;
+StartupWMClass=littlesdr-desktop

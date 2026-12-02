@@ -19,3 +19,7 @@ build.log
 *.p12
 keystore.properties
 .kotlin/
+
+# Built apps (build.sh)
+dist/
+packaging/flatpak/flatpak-cargo-generator.py

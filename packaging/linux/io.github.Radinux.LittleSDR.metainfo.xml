@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Radinux.LittleSDR</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>LittleSDR</name>
+  <summary>Software-defined radio receiver</summary>
+  <summary xml:lang="fr">Récepteur radio logicielle</summary>
+  <developer id="io.github.radinux">
+    <name>Radinux</name>
+  </developer>
+  <description>
+    <p>
+      LittleSDR turns a software-defined radio receiver into a radio for everything that is on
+      the air: FM with RDS, DAB+ and DRM digital radio, shortwave, aircraft, weather satellites
+      and amateur radio.
+    </p>
+    <p xml:lang="fr">
+      LittleSDR fait d'un récepteur radio logicielle une radio pour tout ce qui passe sur les
+      ondes : la FM avec le RDS, la radio numérique DAB+ et DRM, les ondes courtes, les avions,
+      les satellites météo et la radio amateur.
+    </p>
+    <ul>
+      <li>Receivers: RTL-SDR, Airspy, HackRF, SDRplay, PlutoSDR, HPSDR (Hermes-Lite 2), TEF6686 radios, and network receivers: rtl_tcp, SpyServer, SDR++ server, KiwiSDR</li>
+      <li>Spectrum and waterfall, with the server's own spectrum on KiwiSDR and SpyServer</li>
+      <li>FM car radio with RDS, DAB+ with slideshow, DRM shortwave radio</li>
+      <li>Decoders: FT8 / FT4, RTTY, Morse, SSTV, M17, ADS-B aircraft on a map, VOR beacons, Meteor-M LRPT pictures</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.Radinux.LittleSDR.desktop</launchable>
+  <url type="homepage">https://github.com/Radinux/LittleSDR</url>
+  <url type="bugtracker">https://github.com/Radinux/LittleSDR/issues</url>
+  <url type="vcs-browser">https://github.com/Radinux/LittleSDR</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>HamRadio</category>
+  </categories>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.6.1" date="2026-12-02">
+      <description>
+        <p>Desktop: FM, ADS-B and VOR spaces, M17, FT8 / FT4, RTTY, Morse and SSTV decoders.</p>
+      </description>
+    </release>
+  </releases>
+</component>

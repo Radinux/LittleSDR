@@ -1,0 +1,80 @@
+# LittleSDR for the Linux desktop, as a Flatpak (Flathub). Everything is built from source,
+# offline: the Rust crates come from cargo-sources.json (flatpak-cargo-generator.py over
+# apps/desktop/Cargo.lock, made by ./build.sh --flatpak).
+id: io.github.Radinux.LittleSDR
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: littlesdr-desktop
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Sound out
+  - --socket=pulseaudio
+  # Network receivers (rtl_tcp, SpyServer, KiwiSDR, SDR++, Hermes, PlutoSDR, TEF6686) and
+  # the station directories
+  - --share=network
+  # USB receivers (RTL-SDR, Airspy, HackRF…)
+  - --device=all
+  # Recordings and weather-satellite pictures
+  - --filesystem=xdg-music/LittleSDR:create
+  - --filesystem=xdg-pictures/LittleSDR:create
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+modules:
+  # librtlsdr, the RTL-SDR Blog fork (the V4 dongle included)
+  - name: rtl-sdr
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DINSTALL_UDEV_RULES=OFF
+      - -DDETACH_KERNEL_DRIVER=ON
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - '*.a'
+    sources:
+      - type: archive
+        url: https://github.com/rtlsdrblog/rtl-sdr-blog/archive/refs/tags/v1.3.6.tar.gz
+        sha256: 0da16913e2988f79d9f3ce2794cecfd35f187ce0a5581c4e0de1b28f01f61a38
+
+  # FAAD2: AAC and HE-AAC (DAB+, DRM)
+  - name: faad2
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+    cleanup:
+      - /bin
+      - /include
+      - /lib/pkgconfig
+      - /share/man
+      - '*.a'
+    sources:
+      - type: archive
+        url: https://github.com/knik0/faad2/archive/refs/tags/2.11.1.tar.gz
+        sha256: 72dbc0494de9ee38d240f670eccf2b10ef715fd0508c305532ca3def3225bb06
+
+  - name: littlesdr
+    buildsystem: simple
+    build-options:
+      env:
+        CARGO_HOME: /run/build/littlesdr/cargo
+        # No git history in the build: the engine is told its version
+        LITTLESDR_VERSION: 2.67.19
+    build-commands:
+      - cargo --offline fetch --manifest-path apps/desktop/Cargo.toml --verbose
+      - cargo --offline build --release --manifest-path apps/desktop/Cargo.toml
+      - install -Dm755 apps/desktop/target/release/littlesdr-desktop /app/bin/littlesdr-desktop
+      - install -Dm644 packaging/linux/io.github.Radinux.LittleSDR.desktop /app/share/applications/io.github.Radinux.LittleSDR.desktop
+      - install -Dm644 packaging/linux/io.github.Radinux.LittleSDR.metainfo.xml /app/share/metainfo/io.github.Radinux.LittleSDR.metainfo.xml
+      - install -Dm644 packaging/linux/io.github.Radinux.LittleSDR.svg /app/share/icons/hicolor/scalable/apps/io.github.Radinux.LittleSDR.svg
+    sources:
+      - type: git
+        url: https://github.com/Radinux/LittleSDR.git
+        tag: v1.6.1
+      - cargo-sources.json

@@ -124,7 +124,10 @@ fn commit() {
     }
     let dirty = git(&["status", "--porcelain", "--untracked-files=no", "--", "."]).is_some_and(|s| !s.trim().is_empty());
     let major = env!("CARGO_PKG_VERSION_MAJOR");
-    let counted = any.then(|| format!("{major}.{adds}.{fixes}"));
+    // A build without the history (a Flatpak, a source archive) is told its version
+    println!("cargo:rerun-if-env-changed=LITTLESDR_VERSION");
+    let given = std::env::var("LITTLESDR_VERSION").ok().filter(|v| !v.trim().is_empty());
+    let counted = given.or_else(|| any.then(|| format!("{major}.{adds}.{fixes}")));
     // The engine's own repository: each update from LittleSDR bundles many changes in one
     // commit and writes the version counted there in VERSION
     let in_littlesdr = git(&["merge-base", "--is-ancestor", IMPORT, "HEAD"]).is_some();
