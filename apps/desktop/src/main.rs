@@ -7,6 +7,7 @@
 mod decoders;
 mod geo;
 mod neu;
+mod settings;
 mod spaces;
 mod welcome;
 
@@ -101,6 +102,29 @@ fn window_icon(ui: &mut egui::Ui, kind: u8, full: bool) -> egui::Response {
         }
     }
     r
+}
+
+/// The notch's width: about a third of the window, not the whole title bar
+fn notch_width(strip_w: f32) -> f32 {
+    (strip_w * 0.32).clamp(240.0, 400.0)
+}
+
+/// One line of text centred in `area` at height `y`; too long, it scrolls (marquee) inside
+fn marquee(p: &egui::Painter, area: Rect, y: f32, text: &str, size: f32, color: Color32, time: f64) {
+    let g = p.layout_no_wrap(text.to_string(), egui::FontId::proportional(size), color);
+    let gw = g.size().x;
+    let top = y - g.size().y / 2.0;
+    if gw <= area.width() {
+        p.galley(Pos2::new(area.center().x - gw / 2.0, top), g, color);
+        return;
+    }
+    // 40 px/s, a gap of 50 px between two passes, a pause at the start of each
+    let gap = 50.0;
+    let cycle = (gw + gap) as f64;
+    let phase = ((time * 40.0) % (cycle + 60.0) - 60.0).max(0.0) as f32;
+    let clip = p.with_clip_rect(area);
+    clip.galley(Pos2::new(area.left() - phase, top), g.clone(), color);
+    clip.galley(Pos2::new(area.left() - phase + gw + gap, top), g, color);
 }
 
 /// The fine outline of the Android panels
@@ -275,6 +299,10 @@ struct Args {
     space: Option<String>,
     /// Show the welcome screen again
     welcome: bool,
+    /// Window size at start, WxH (tests)
+    size: Option<(f32, f32)>,
+    /// Open the settings at start
+    settings: bool,
 }
 
 fn args() -> Args {
@@ -288,7 +316,9 @@ fn args() -> Args {
             "--no-audio" => a.no_audio = true,
             "--tab" => a.tab = it.next(),
             "--space" => a.space = it.next(),
+            "--size" => a.size = it.next().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))),
             "--welcome" => a.welcome = true,
+            "--settings" => a.settings = true,
             "--shot-after" => a.shot_after = it.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
                 println!("littlesdr-desktop [--file iq.wav] [--mode 0-13] [--space sdr|fm|dab|drm|lrpt|adsb|vor] [--tab radio|recepteur|decodeurs|technique] [--welcome] [--no-audio] [--shot screenshot.png [--shot-after s]]");
@@ -323,7 +353,7 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 820.0])
+            .with_inner_size(args.size.map(|(w, h)| [w, h]).unwrap_or([1280.0, 820.0]))
             .with_min_inner_size([900.0, 620.0])
             .with_title("LittleSDR")
             .with_decorations(false)
@@ -347,6 +377,7 @@ fn main() -> eframe::Result<()> {
             if first || args.welcome {
                 app.welcome = Some(welcome::Welcome::new());
             }
+            app.settings_open = args.settings;
             app.tab = tab;
             let sp = match args.space.as_deref() {
                 Some("fm") => Some(Space::Fm),
@@ -574,6 +605,9 @@ struct App {
     locator_text: String,
     /// First launch: the welcome screen
     welcome: Option<welcome::Welcome>,
+    /// Settings: open, waterfall palette
+    settings_open: bool,
+    palette: usize,
     // tests
     shot: Option<String>,
     started: Instant,
@@ -591,6 +625,7 @@ impl App {
         let opts: Value = serde_json::from_str(&svc.options_json()).unwrap_or(Value::Null);
         let loc = opts["operator"]["location"].as_str().unwrap_or("").to_string();
         let fm = spaces::Fm::load(&root);
+        let prefs = settings::load(&root);
         App {
             svc,
             root,
@@ -601,8 +636,8 @@ impl App {
             wf_key: (0, 0, 0, 0),
             seen: 0,
             trace: Vec::new(),
-            db_min: -110.0,
-            db_max: -30.0,
+            db_min: prefs["dbMin"].as_f64().unwrap_or(-110.0) as f32,
+            db_max: prefs["dbMax"].as_f64().unwrap_or(-30.0) as f32,
             view_bw: 0.0,
             view_off: 0.0,
             freq_text: format!("{:.6}", st[0] / 1e6),
@@ -639,6 +674,8 @@ impl App {
             home: geo::locator(&loc),
             locator_text: loc,
             welcome: None,
+            settings_open: false,
+            palette: prefs["palette"].as_u64().unwrap_or(0) as usize,
             shot,
             started: Instant::now(),
             shot_asked: false,
@@ -748,7 +785,7 @@ impl App {
             self.wf_head = (self.wf_head + WF_ROWS - 1) % WF_ROWS;
             let base = self.wf_head * width;
             for (x, v) in row.iter().enumerate() {
-                self.wf[base + x] = turbo((v - self.db_min) / span);
+                self.wf[base + x] = settings::palette(self.palette, (v - self.db_min) / span);
             }
         }
         self.seen = h.written;
@@ -795,12 +832,18 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max));
             }
             self.notch(ui, strip, st);
+            self.top_left(ui, strip, st);
             self.window_buttons(ui, ctx, strip);
 
             let inner = Rect::from_min_max(Pos2::new(win.left() + 16.0, strip.bottom() + 4.0), Pos2::new(win.right() - 16.0, win.bottom() - 16.0));
             // The decoders (lists, map, pictures) want room: the spectrum gives some
-            let share = if self.tab == Tab::Decoders && self.space == Space::Sdr { 0.4 } else { 0.56 };
-            let top_h = (inner.height() * share).max(240.0);
+            // The control panel gets what it needs (more for the decoders' lists and maps), the
+            // spectrum the rest; neither under its minimum in a small window
+            let decoders = self.tab == Tab::Decoders && self.space == Space::Sdr;
+            // The panel's content has a fixed height: more would only be empty space
+            let want = if decoders { inner.height() * 0.6 } else { 312.0 };
+            let bottom_h = want.min(inner.height() - 232.0).max(250.0);
+            let top_h = (inner.height() - bottom_h - 12.0).max(200.0);
             let top = Rect::from_min_size(inner.min, Vec2::new(inner.width(), top_h));
             let bottom = Rect::from_min_max(Pos2::new(inner.left(), top.bottom() + 12.0), inner.max);
             let pill_w = 112.0;
@@ -855,22 +898,16 @@ impl App {
         } else {
             (freq, String::new())
         };
-        let w = 520.0f32.min(strip.width() - 320.0).max(260.0);
+        let w = notch_width(strip.width());
         let rect = Rect::from_center_size(Pos2::new(strip.center().x, strip.top() + 22.0), Vec2::new(w, 44.0));
         let p = ui.painter();
         p.rect_filled(rect, egui::CornerRadius { nw: 0, ne: 0, sw: 22, se: 22 }, SURFACE);
-        let galley = |t: &str, size: f32, color: Color32| p.layout_no_wrap(t.to_string(), egui::FontId::proportional(size), color);
+        let t = ui.input(|i| i.time);
         if sub.is_empty() {
-            let g = galley(&main, 17.0, Color32::WHITE);
-            p.galley(rect.center() - g.size() / 2.0, g, Color32::WHITE);
+            marquee(p, rect.shrink2(Vec2::new(18.0, 0.0)), rect.center().y, &main, 17.0, Color32::WHITE, t);
         } else {
-            let g1 = galley(&main, 15.0, Color32::WHITE);
-            let mut g2 = galley(&sub, 12.0, DIM);
-            if g2.size().x > w - 30.0 {
-                g2 = p.layout(sub.clone(), egui::FontId::proportional(12.0), DIM, w - 30.0);
-            }
-            p.galley(Pos2::new(rect.center().x - g1.size().x / 2.0, rect.top() + 4.0), g1, Color32::WHITE);
-            p.galley(Pos2::new(rect.center().x - g2.size().x.min(w - 30.0) / 2.0, rect.top() + 24.0), g2, DIM);
+            marquee(p, rect.shrink2(Vec2::new(18.0, 0.0)), rect.top() + 14.0, &main, 15.0, Color32::WHITE, t);
+            marquee(p, rect.shrink2(Vec2::new(18.0, 0.0)), rect.top() + 32.0, &sub, 12.0, DIM, t);
         }
     }
 
@@ -945,10 +982,13 @@ impl App {
                     // Frequency and modes on the left, the tabs on the right; the decoders
                     // (lists, map, pictures) get the larger share
                     let full = ui.available_rect_before_wrap();
-                    let left_w = if self.tab == Tab::Decoders && self.space == Space::Sdr { (full.width() * 0.34).clamp(330.0, 430.0) } else { (full.width() - 16.0) / 2.0 };
+                    // The left column keeps a reasonable width on a wide screen: the tabs get the rest
+                    let left_w = if self.tab == Tab::Decoders && self.space == Space::Sdr { (full.width() * 0.34).clamp(330.0, 430.0) } else { (full.width() * 0.46).clamp(340.0, 560.0) };
                     let left = Rect::from_min_size(full.min, Vec2::new(left_w, full.height()));
                     let right = Rect::from_min_max(Pos2::new(full.left() + left_w + 16.0, full.top()), full.max);
                     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left), |ui| {
+                        // Scrolls in a small window rather than cutting the modes off
+                        egui::ScrollArea::vertical().id_salt("left_col").auto_shrink([false, false]).show(ui, |ui| {
                         // Frequency, play, modes
                         ui.horizontal(|ui| {
                             // The frequency is the centrepiece, as on the phone
@@ -990,10 +1030,12 @@ impl App {
                                 }
                             });
                         }
+                        ui.add_space(8.0);
+                        });
                     });
                     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(right), |ui| {
-                        // Tabs
-                        ui.horizontal(|ui| {
+                        // Tabs (on two lines when narrow)
+                        ui.horizontal_wrapped(|ui| {
                             for (t, name) in [(Tab::Radio, "Radio"), (Tab::Receiver, "Récepteur"), (Tab::Decoders, "Décodeurs"), (Tab::Technical, "Technique")] {
                                 // The decoders listen to the SDR space's sound
                                 if t == Tab::Decoders && self.space != Space::Sdr {
@@ -1008,6 +1050,8 @@ impl App {
                         if self.tab == Tab::Decoders {
                             self.decoders_tab(ui, st);
                         } else {
+                            // Sliders as long as the column allows
+                            ui.spacing_mut().slider_width = (ui.available_width() - 60.0).clamp(140.0, 720.0);
                             egui::ScrollArea::vertical().id_salt("tab").auto_shrink([false, false]).show(ui, |ui| match self.tab {
                                 Tab::Radio => self.radio_tab(ui, st),
                                 Tab::Receiver => self.source_panel(ui),
@@ -1134,13 +1178,6 @@ impl App {
         if ui.add_enabled(self.squelch_on, egui::Slider::new(&mut self.squelch, -130.0..=-20.0).show_value(false)).drag_stopped() {
             self.svc.set_squelch(self.squelch_on, self.squelch);
         }
-        ui.add_space(6.0);
-        ui.label(RichText::new("Échelle du spectre").color(DIM));
-        ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut self.db_min).range(-160.0..=self.db_max - 10.0).speed(1.0).suffix(" dB"));
-            ui.label("à");
-            ui.add(egui::DragValue::new(&mut self.db_max).range(self.db_min + 10.0..=20.0).speed(1.0).suffix(" dB"));
-        });
         if mode == LRPT {
             ui.add_space(8.0);
             let mut oq = self.lrpt["oqpsk"].as_bool().unwrap_or(true);
@@ -1255,7 +1292,8 @@ impl App {
         let width = avail.x.max(100.0) as usize;
         self.clamp_view(st[2]);
         self.update_display(width, st);
-        let spec_h = (avail.y * 0.35).max(80.0);
+        // The curve a third of the height, the waterfall the rest (a short window keeps both readable)
+        let spec_h = (avail.y * 0.32).clamp(70.0, 260.0);
         let (resp, painter) = ui.allocate_painter(Vec2::new(avail.x, spec_h), Sense::click_and_drag());
         let rect = resp.rect;
         painter.rect_filled(rect, 4.0, Color32::from_rgb(14, 15, 24));
@@ -1885,6 +1923,7 @@ impl eframe::App for App {
             self.poll_decoders(ctx);
         }
         self.draw_window(ctx, &st);
+        self.settings_window(ctx);
         self.welcome_screen(ctx);
         if let Some(e) = self.error.clone() {
             egui::Window::new("Réception").collapsible(false).show(ctx, |ui| {
