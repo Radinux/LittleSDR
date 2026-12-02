@@ -7,6 +7,7 @@
 mod decoders;
 mod geo;
 mod spaces;
+mod welcome;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
@@ -226,6 +227,8 @@ struct Args {
     shot_after: Option<u64>,
     /// Space opened at start: sdr, fm, dab, drm, lrpt, adsb, vor (tests)
     space: Option<String>,
+    /// Show the welcome screen again
+    welcome: bool,
 }
 
 fn args() -> Args {
@@ -239,9 +242,10 @@ fn args() -> Args {
             "--no-audio" => a.no_audio = true,
             "--tab" => a.tab = it.next(),
             "--space" => a.space = it.next(),
+            "--welcome" => a.welcome = true,
             "--shot-after" => a.shot_after = it.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
-                println!("littlesdr-desktop [--file iq.wav] [--mode 0-13] [--space sdr|fm|dab|drm|lrpt|adsb|vor] [--tab radio|recepteur|decodeurs|technique] [--no-audio] [--shot screenshot.png [--shot-after s]]");
+                println!("littlesdr-desktop [--file iq.wav] [--mode 0-13] [--space sdr|fm|dab|drm|lrpt|adsb|vor] [--tab radio|recepteur|decodeurs|technique] [--welcome] [--no-audio] [--shot screenshot.png [--shot-after s]]");
                 std::process::exit(0);
             }
             other => eprintln!("unknown option {other}"),
@@ -291,7 +295,12 @@ fn main() -> eframe::Result<()> {
         "LittleSDR",
         options,
         Box::new(move |cc| {
+            // The welcome screen the first time (not in screenshot tests unless asked)
+            let first = !std::path::Path::new(&format!("{root}/desktop_welcome")).exists() && shot.is_none();
             let mut app = App::new(cc, svc, root, shot);
+            if first || args.welcome {
+                app.welcome = Some(welcome::Welcome::new());
+            }
             app.tab = tab;
             let sp = match args.space.as_deref() {
                 Some("fm") => Some(Space::Fm),
@@ -517,6 +526,8 @@ struct App {
     /// The operator's place (locator), for distances
     home: Option<(f64, f64)>,
     locator_text: String,
+    /// First launch: the welcome screen
+    welcome: Option<welcome::Welcome>,
     // tests
     shot: Option<String>,
     started: Instant,
@@ -581,6 +592,7 @@ impl App {
             dec: decoders::Decoders::default(),
             home: geo::locator(&loc),
             locator_text: loc,
+            welcome: None,
             shot,
             started: Instant::now(),
             shot_asked: false,
@@ -1808,6 +1820,7 @@ impl eframe::App for App {
             self.poll_decoders(ctx);
         }
         self.draw_window(ctx, &st);
+        self.welcome_screen(ctx);
         if let Some(e) = self.error.clone() {
             egui::Window::new("Réception").collapsible(false).show(ctx, |ui| {
                 ui.label(e);
