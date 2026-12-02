@@ -15,14 +15,137 @@ use std::time::{Duration, Instant};
 
 type AsyncCb = extern "C" fn(buf: *mut u8, len: u32, ctx: *mut c_void);
 
+/// librtlsdr, loaded when an RTL-SDR is first used (like Airspy or HackRF): the program starts
+/// without it, and says what to install instead of failing to start at all
+#[cfg(not(target_os = "android"))]
+struct Lib {
+    _lib: libloading::Library,
+    get_device_count: unsafe extern "C" fn() -> u32,
+    get_device_name: unsafe extern "C" fn(u32) -> *const c_char,
+    open: unsafe extern "C" fn(*mut *mut c_void, u32) -> c_int,
+    close: unsafe extern "C" fn(*mut c_void) -> c_int,
+    set_center_freq: unsafe extern "C" fn(*mut c_void, u32) -> c_int,
+    set_sample_rate: unsafe extern "C" fn(*mut c_void, u32) -> c_int,
+    set_tuner_gain_mode: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
+    set_tuner_gain: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
+    get_tuner_gains: unsafe extern "C" fn(*mut c_void, *mut c_int) -> c_int,
+    set_bias_tee: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
+    set_direct_sampling: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
+    reset_buffer: unsafe extern "C" fn(*mut c_void) -> c_int,
+    read_async: unsafe extern "C" fn(*mut c_void, AsyncCb, *mut c_void, u32, u32) -> c_int,
+    cancel_async: unsafe extern "C" fn(*mut c_void) -> c_int,
+}
+
+/// The library, or why it is not there
+#[cfg(not(target_os = "android"))]
+pub fn available() -> Result<(), String> {
+    lib().map(|_| ())
+}
+
+#[cfg(not(target_os = "android"))]
+fn lib() -> Result<&'static Lib, String> {
+    static LIB: std::sync::OnceLock<Result<Lib, String>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let names: &[&str] = if cfg!(target_os = "android") { &["librtlsdr.so"] } else { &["librtlsdr.so.0", "librtlsdr.so", "librtlsdr.so.2"] };
+        // SAFETY: loading librtlsdr runs no code of ours; its symbols are taken with their C
+        // signatures (rtl-sdr.h) and the library stays loaded for the program's life
+        unsafe {
+            let l = names.iter().find_map(|n| libloading::Library::new(n).ok()).ok_or_else(|| "librtlsdr introuvable : installe le paquet rtl-sdr".to_string())?;
+            macro_rules! sym {
+                ($n:literal) => {
+                    *l.get($n).map_err(|e| format!("librtlsdr {}: {e}", String::from_utf8_lossy(&$n[..$n.len() - 1])))?
+                };
+            }
+            Ok(Lib {
+                get_device_count: sym!(b"rtlsdr_get_device_count\0"),
+                get_device_name: sym!(b"rtlsdr_get_device_name\0"),
+                open: sym!(b"rtlsdr_open\0"),
+                close: sym!(b"rtlsdr_close\0"),
+                set_center_freq: sym!(b"rtlsdr_set_center_freq\0"),
+                set_sample_rate: sym!(b"rtlsdr_set_sample_rate\0"),
+                set_tuner_gain_mode: sym!(b"rtlsdr_set_tuner_gain_mode\0"),
+                set_tuner_gain: sym!(b"rtlsdr_set_tuner_gain\0"),
+                get_tuner_gains: sym!(b"rtlsdr_get_tuner_gains\0"),
+                set_bias_tee: sym!(b"rtlsdr_set_bias_tee\0"),
+                set_direct_sampling: sym!(b"rtlsdr_set_direct_sampling\0"),
+                reset_buffer: sym!(b"rtlsdr_reset_buffer\0"),
+                read_async: sym!(b"rtlsdr_read_async\0"),
+                cancel_async: sym!(b"rtlsdr_cancel_async\0"),
+                _lib: l,
+            })
+        }
+    })
+    .as_ref()
+    .map_err(|e| e.clone())
+}
+
+// The calls under their C names, through the loaded library. Only reached after `lib()`
+// succeeded (run() checks it first); without it they report failure (-1, none, null).
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_get_device_count() -> u32 {
+    lib().map_or(0, |l| (l.get_device_count)())
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_get_device_name(index: u32) -> *const c_char {
+    lib().map_or(std::ptr::null(), |l| (l.get_device_name)(index))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_open(dev: *mut *mut c_void, index: u32) -> c_int {
+    lib().map_or(-1, |l| (l.open)(dev, index))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_close(dev: *mut c_void) -> c_int {
+    lib().map_or(-1, |l| (l.close)(dev))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_center_freq(dev: *mut c_void, freq: u32) -> c_int {
+    lib().map_or(-1, |l| (l.set_center_freq)(dev, freq))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_sample_rate(dev: *mut c_void, rate: u32) -> c_int {
+    lib().map_or(-1, |l| (l.set_sample_rate)(dev, rate))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_tuner_gain_mode(dev: *mut c_void, manual: c_int) -> c_int {
+    lib().map_or(-1, |l| (l.set_tuner_gain_mode)(dev, manual))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_tuner_gain(dev: *mut c_void, gain: c_int) -> c_int {
+    lib().map_or(-1, |l| (l.set_tuner_gain)(dev, gain))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_get_tuner_gains(dev: *mut c_void, gains: *mut c_int) -> c_int {
+    lib().map_or(-1, |l| (l.get_tuner_gains)(dev, gains))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_bias_tee(dev: *mut c_void, on: c_int) -> c_int {
+    lib().map_or(-1, |l| (l.set_bias_tee)(dev, on))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_set_direct_sampling(dev: *mut c_void, on: c_int) -> c_int {
+    lib().map_or(-1, |l| (l.set_direct_sampling)(dev, on))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_reset_buffer(dev: *mut c_void) -> c_int {
+    lib().map_or(-1, |l| (l.reset_buffer)(dev))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_read_async(dev: *mut c_void, cb: AsyncCb, ctx: *mut c_void, buf_num: u32, buf_len: u32) -> c_int {
+    lib().map_or(-1, |l| (l.read_async)(dev, cb, ctx, buf_num, buf_len))
+}
+#[cfg(not(target_os = "android"))]
+unsafe fn rtlsdr_cancel_async(dev: *mut c_void) -> c_int {
+    lib().map_or(-1, |l| (l.cancel_async)(dev))
+}
+
+// Android: librtlsdr comes in the APK (SDR++ Brown's build), linked directly
+#[cfg(target_os = "android")]
 #[link(name = "rtlsdr")]
 extern "C" {
     fn rtlsdr_get_device_count() -> u32;
     fn rtlsdr_get_device_name(index: u32) -> *const c_char;
     fn rtlsdr_open(dev: *mut *mut c_void, index: u32) -> c_int;
-    /// Android build of librtlsdr (SDR++ Brown's): opens the USB file descriptor the app got
-    /// from UsbManager
-    #[cfg(target_os = "android")]
+    /// Opens the USB file descriptor the app got from UsbManager
     fn rtlsdr_open_sys_dev(dev: *mut *mut c_void, fd: c_int) -> c_int;
     fn rtlsdr_close(dev: *mut c_void) -> c_int;
     fn rtlsdr_set_center_freq(dev: *mut c_void, freq: u32) -> c_int;
@@ -35,6 +158,11 @@ extern "C" {
     fn rtlsdr_reset_buffer(dev: *mut c_void) -> c_int;
     fn rtlsdr_read_async(dev: *mut c_void, cb: AsyncCb, ctx: *mut c_void, buf_num: u32, buf_len: u32) -> c_int;
     fn rtlsdr_cancel_async(dev: *mut c_void) -> c_int;
+}
+
+#[cfg(target_os = "android")]
+pub fn available() -> Result<(), String> {
+    Ok(())
 }
 
 /// Queued USB transfers and their size: 4 x 16 KiB = 14 ms at 2.4 MS/s in flight
@@ -50,7 +178,10 @@ pub struct RtlSdr {
 pub fn list() -> Vec<String> {
     unsafe {
         (0..rtlsdr_get_device_count())
-            .map(|i| CStr::from_ptr(rtlsdr_get_device_name(i)).to_string_lossy().into_owned())
+            .filter_map(|i| {
+                let p = rtlsdr_get_device_name(i);
+                (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
+            })
             .collect()
     }
 }
@@ -117,6 +248,7 @@ impl Source for RtlSdr {
     }
 
     fn run(self: Box<Self>, cfg: SourceConfig, out: SyncSender<IqBlock>, ctl: Receiver<SourceCtl>) -> Result<(), String> {
+        available()?;
         let mut raw: *mut c_void = std::ptr::null_mut();
         #[cfg(target_os = "android")]
         let opened = match self.fd {
