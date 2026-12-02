@@ -55,7 +55,7 @@ if [ $FLATPAK -eq 1 ]; then
 import sys, re
 src, dst, root, fp = sys.argv[1:]
 s = open(src).read()
-s = re.sub(r"      - type: git\n        url: [^\n]*\n        tag: [^\n]*\n", f"      - type: dir\n        path: {root}\n        skip:\n          - dist\n          - build\n          - apps/android\n          - apps/desktop/target\n          - engine/target\n          - kit\n", s)
+s = re.sub(r"      - type: git\n        url: https://github.com/Radinux/LittleSDR.git\n        tag: [^\n]*\n", f"      - type: dir\n        path: {root}\n        skip:\n          - .flatpak-builder\n          - dist\n          - build\n          - apps/android/app/build\n          - apps/android/.gradle\n          - apps/android/build\n          - apps/desktop/target\n          - engine/target\n          - kit\n", s)
 s = s.replace("      - cargo-sources.json", f"      - {fp}/cargo-sources.json")
 open(dst, "w").write(s)
 PY

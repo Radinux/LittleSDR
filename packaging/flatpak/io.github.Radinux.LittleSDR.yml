@@ -37,10 +37,12 @@ modules:
       - /include
       - /lib/pkgconfig
       - '*.a'
+    # From git, not an archive: its CMake takes the version from the git history
     sources:
-      - type: archive
-        url: https://github.com/rtlsdrblog/rtl-sdr-blog/archive/refs/tags/v1.3.6.tar.gz
-        sha256: 0da16913e2988f79d9f3ce2794cecfd35f187ce0a5581c4e0de1b28f01f61a38
+      - type: git
+        url: https://github.com/rtlsdrblog/rtl-sdr-blog.git
+        tag: v1.3.6
+        commit: 240bd0e1e6d9f64361b6949047468958cd08aa31
 
   # FAAD2: AAC and HE-AAC (DAB+, DRM)
   - name: faad2
@@ -64,6 +66,8 @@ modules:
     build-options:
       env:
         CARGO_HOME: /run/build/littlesdr/cargo
+        # librtlsdr and faad2 of the modules above
+        RUSTFLAGS: -L native=/app/lib
         # No git history in the build: the engine is told its version
         LITTLESDR_VERSION: 2.67.20
     build-commands:
