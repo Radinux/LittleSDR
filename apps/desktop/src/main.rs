@@ -116,19 +116,60 @@ fn pill(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
     neu::button(ui, RichText::new(text), on, Vec2::new(0.0, 38.0), AMBER)
 }
 
-/// The tuned frequency as on the phone: 0.100.000.000, leading zeros dimmed
-fn frequency_job(hz: f64, size: f32) -> egui::text::LayoutJob {
+/// The large frequency, digit by digit, as a control: a click on the top half of a digit adds
+/// one there, on the bottom half takes one away; the wheel over a digit does the same; the
+/// digit under the pointer is lit. Returns the new frequency when it changed.
+fn frequency_dial(ui: &mut egui::Ui, hz: f64, size: f32) -> Option<f64> {
     let digits = format!("{:010}", hz.max(0.0).round() as u64);
-    let mut job = egui::text::LayoutJob::default();
     let first = digits.find(|c| c != '0').unwrap_or(9);
+    let font = egui::FontId::monospace(size);
+    let dot_font = egui::FontId::monospace(size * 0.6);
+    let (dw, dot_w) = ui.fonts(|f| (f.glyph_width(&font, '0'), f.glyph_width(&dot_font, '.')));
+    let h = size * 1.2;
+    let width = 10.0 * dw + 3.0 * dot_w;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click());
+    let p = ui.painter();
+    let hover = resp.hover_pos();
+    let mut x = rect.left();
+    let mut change: Option<f64> = None;
     for (i, ch) in digits.chars().enumerate() {
         if i == 1 || i == 4 || i == 7 {
-            job.append(".", 0.0, egui::TextFormat { font_id: egui::FontId::monospace(size * 0.6), color: if i <= first { DIM } else { AMBER }, ..Default::default() });
+            p.text(Pos2::new(x, rect.bottom() - size * 0.12), egui::Align2::LEFT_BOTTOM, ".", dot_font.clone(), if i <= first { DIM } else { AMBER });
+            x += dot_w;
+        }
+        let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(dw, h));
+        let step = 10f64.powi(9 - i as i32);
+        let over = hover.is_some_and(|q| cell.contains(q));
+        if over {
+            p.rect_filled(cell, 6.0, Color32::from_white_alpha(14));
+            // Which half: a small arrow says what a click does
+            let up = hover.is_some_and(|q| q.y < cell.center().y);
+            let cx = cell.center().x;
+            let (base, apex) = if up { (cell.top() + 8.0, cell.top() + 2.0) } else { (cell.bottom() - 8.0, cell.bottom() - 2.0) };
+            p.add(egui::Shape::convex_polygon(vec![Pos2::new(cx - 5.0, base), Pos2::new(cx, apex), Pos2::new(cx + 5.0, base)], AMBER, Stroke::NONE));
+            if resp.clicked() {
+                change = Some(if up { step } else { -step });
+            }
+            // The wheel: a step per notch; a touchpad's small moves add up to one
+            let id = ui.id().with("freq_wheel");
+            let acc = ui.ctx().data_mut(|d| {
+                let a = d.get_temp_mut_or(id, 0.0f32);
+                *a += ui.input(|inp| inp.raw_scroll_delta.y);
+                std::mem::replace(a, if a.abs() >= 30.0 { 0.0 } else { *a })
+            });
+            if acc.abs() >= 30.0 {
+                change = Some(step * acc.signum() as f64);
+            }
         }
         let color = if i < first { Color32::from_gray(80) } else { Color32::WHITE };
-        job.append(&ch.to_string(), 0.0, egui::TextFormat { font_id: egui::FontId::monospace(size), color, ..Default::default() });
+        p.text(cell.center(), egui::Align2::CENTER_CENTER, ch, font.clone(), if over { AMBER } else { color });
+        x += dw;
     }
-    job
+    if hover.is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.on_hover_text("Clic en haut d'un chiffre : +1 · en bas : −1 · molette dessus");
+    change.map(|d| (hz + d).clamp(0.0, 9_999_999_999.0))
 }
 
 /// The decoders' status line as labelled rows, in French
@@ -910,7 +951,9 @@ impl App {
                         ui.horizontal(|ui| {
                             // The frequency is the centrepiece, as on the phone
                             let size = (ui.available_width() / 9.5).clamp(30.0, 46.0);
-                            ui.label(frequency_job(st[0], size));
+                            if let Some(f) = frequency_dial(ui, st[0], size) {
+                                self.svc.tune(f);
+                            }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let playing = st[7] != 0.0;
                                 if neu::play(ui, playing, AMBER).on_hover_text(if playing { "Arrêter" } else { "Écouter" }).clicked() {
