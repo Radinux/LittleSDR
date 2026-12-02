@@ -151,10 +151,12 @@ fn frequency_dial(ui: &mut egui::Ui, hz: f64, size: f32) -> Option<f64> {
                 change = Some(if up { step } else { -step });
             }
             // The wheel: a step per notch; a touchpad's small moves add up to one
+            // (read before taking the memory: both lock the context, nested they hung the app)
             let id = ui.id().with("freq_wheel");
+            let wheel = ui.input(|inp| inp.raw_scroll_delta.y);
             let acc = ui.ctx().data_mut(|d| {
                 let a = d.get_temp_mut_or(id, 0.0f32);
-                *a += ui.input(|inp| inp.raw_scroll_delta.y);
+                *a += wheel;
                 std::mem::replace(a, if a.abs() >= 30.0 { 0.0 } else { *a })
             });
             if acc.abs() >= 30.0 {
