@@ -4,6 +4,10 @@
 //! DAB+ car radio (display, ⏮ ▶ ⏭, multiplex scan, stations, search by name), RDS, DRM.
 //! Sound through cpal (PipeWire / ALSA).
 
+mod decoders;
+mod geo;
+mod spaces;
+
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, RichText, Sense, Stroke, TextureHandle, TextureOptions, Vec2};
 use littlesdr::service::Service;
@@ -11,9 +15,15 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-const MODES: [&str; 11] = ["NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW", "DAB+", "DRM", "LRPT"];
+/// The engine's modes, by its index
+const MODES: [&str; 14] = ["NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW", "DAB+", "DRM", "LRPT", "ADS-B", "VOR", "M17"];
 const DAB: usize = 8;
 const LRPT: usize = 10;
+const ADSB: usize = 11;
+const VOR: usize = 12;
+const M17: usize = 13;
+/// The modes of the SDR space, in the Android app's order
+const SDR_MODES: [usize; 9] = [0, 1, 2, 3, 6, 4, 5, 7, M17];
 const WF_ROWS: usize = 360;
 // Palette of the Android app (Material 3 dark, amber accent)
 const AMBER: Color32 = Color32::from_rgb(246, 179, 85);
@@ -62,6 +72,33 @@ fn theme(ctx: &egui::Context) {
     st.text_styles.insert(TextStyle::Small, FontId::proportional(12.5));
     st.text_styles.insert(TextStyle::Monospace, FontId::monospace(14.0));
     ctx.set_style(st);
+}
+
+/// A window button drawn in lines: 0 minimise (—), 1 full screen (O, filled when it is), 2 close (X)
+fn window_icon(ui: &mut egui::Ui, kind: u8, full: bool) -> egui::Response {
+    let (r, p) = ui.allocate_painter(Vec2::new(36.0, 28.0), Sense::click());
+    if r.hovered() {
+        p.rect_filled(r.rect, 14.0, SURFACE_HIGH);
+    }
+    let c = r.rect.center();
+    let s = Stroke::new(1.5_f32, Color32::from_gray(if r.hovered() { 240 } else { 200 }));
+    match kind {
+        0 => {
+            p.line_segment([c + Vec2::new(-6.0, 0.0), c + Vec2::new(6.0, 0.0)], s);
+        }
+        // Full screen: a circle, filled while in it
+        1 if full => {
+            p.circle_filled(c, 6.0, s.color);
+        }
+        1 => {
+            p.circle_stroke(c, 6.0, s);
+        }
+        _ => {
+            p.line_segment([c + Vec2::new(-5.5, -5.5), c + Vec2::new(5.5, 5.5)], s);
+            p.line_segment([c + Vec2::new(5.5, -5.5), c + Vec2::new(-5.5, 5.5)], s);
+        }
+    }
+    r
 }
 
 /// A rounded card, as the Android panels
@@ -187,6 +224,8 @@ struct Args {
     tab: Option<String>,
     /// Seconds before the --shot screenshot (default 6)
     shot_after: Option<u64>,
+    /// Space opened at start: sdr, fm, dab, drm, lrpt, adsb, vor (tests)
+    space: Option<String>,
 }
 
 fn args() -> Args {
@@ -199,9 +238,10 @@ fn args() -> Args {
             "--shot" => a.shot = it.next(),
             "--no-audio" => a.no_audio = true,
             "--tab" => a.tab = it.next(),
+            "--space" => a.space = it.next(),
             "--shot-after" => a.shot_after = it.next().and_then(|v| v.parse().ok()),
             "-h" | "--help" => {
-                println!("littlesdr-desktop [--file iq.wav] [--mode 0-10] [--tab radio|recepteur|technique] [--no-audio] [--shot screenshot.png]");
+                println!("littlesdr-desktop [--file iq.wav] [--mode 0-13] [--space sdr|fm|dab|drm|lrpt|adsb|vor] [--tab radio|recepteur|decodeurs|technique] [--no-audio] [--shot screenshot.png [--shot-after s]]");
                 std::process::exit(0);
             }
             other => eprintln!("unknown option {other}"),
@@ -244,6 +284,7 @@ fn main() -> eframe::Result<()> {
     let tab = match args.tab.as_deref() {
         Some("recepteur") => Tab::Receiver,
         Some("technique") => Tab::Technical,
+        Some("decodeurs") => Tab::Decoders,
         _ => Tab::Radio,
     };
     eframe::run_native(
@@ -252,6 +293,20 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             let mut app = App::new(cc, svc, root, shot);
             app.tab = tab;
+            let sp = match args.space.as_deref() {
+                Some("fm") => Some(Space::Fm),
+                Some("dab") => Some(Space::Dab),
+                Some("drm") => Some(Space::Drm),
+                Some("lrpt") => Some(Space::Lrpt),
+                Some("adsb") => Some(Space::Adsb),
+                Some("vor") => Some(Space::Vor),
+                Some("sdr") => Some(Space::Sdr),
+                _ => None,
+            };
+            if let Some(sp) = sp {
+                let st = svc.state();
+                app.switch_space(sp, &st);
+            }
             app.shot_after = Duration::from_secs(args.shot_after.unwrap_or(6));
             Ok(Box::new(app))
         }),
@@ -297,26 +352,42 @@ enum Tab {
     Radio,
     Receiver,
     Technical,
+    Decoders,
 }
 
 /// The interfaces, as the Android app's spaces
 #[derive(PartialEq, Clone, Copy)]
 enum Space {
     Sdr,
+    Fm,
     Dab,
     Drm,
     Lrpt,
+    Adsb,
+    Vor,
 }
 
 impl Space {
-    const ALL: [(Space, &'static str); 4] = [(Space::Sdr, "SDR"), (Space::Dab, "DAB+"), (Space::Drm, "DRM"), (Space::Lrpt, "LRPT")];
+    const ALL: [(Space, &'static str); 7] =
+        [(Space::Sdr, "SDR"), (Space::Fm, "FM"), (Space::Dab, "DAB+"), (Space::Drm, "DRM"), (Space::Lrpt, "LRPT"), (Space::Adsb, "ADS-B"), (Space::Vor, "VOR")];
 
     fn of_mode(m: usize) -> Space {
         match m {
             DAB => Space::Dab,
             9 => Space::Drm,
             LRPT => Space::Lrpt,
+            ADSB => Space::Adsb,
+            VOR => Space::Vor,
             _ => Space::Sdr,
+        }
+    }
+
+    /// The space works in this mode (FM shares WFM with the SDR space)
+    fn accepts(self, m: usize) -> bool {
+        match self {
+            Space::Fm => m == 1,
+            Space::Sdr => !matches!(m, DAB | 9 | LRPT | ADSB | VOR),
+            other => Space::of_mode(m) == other,
         }
     }
 }
@@ -435,6 +506,17 @@ struct App {
     lrpt_packets: u64,
     lrpt_at: Instant,
     note: Option<String>,
+    // FM, ADS-B, VOR, M17, decoders
+    fm: spaces::Fm,
+    adsb: Value,
+    adsb_sel: Option<String>,
+    map: geo::MapView,
+    vor: Value,
+    m17: Value,
+    dec: decoders::Decoders,
+    /// The operator's place (locator), for distances
+    home: Option<(f64, f64)>,
+    locator_text: String,
     // tests
     shot: Option<String>,
     started: Instant,
@@ -449,6 +531,9 @@ impl App {
         let saved: Value = std::fs::read_to_string(format!("{root}/desktop_dab.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
         let found = serde_json::from_value(saved["found"].clone()).unwrap_or_default();
         let catalog = serde_json::from_value(saved["catalog"].clone()).unwrap_or_default();
+        let opts: Value = serde_json::from_str(&svc.options_json()).unwrap_or(Value::Null);
+        let loc = opts["operator"]["location"].as_str().unwrap_or("").to_string();
+        let fm = spaces::Fm::load(&root);
         App {
             svc,
             root,
@@ -487,6 +572,15 @@ impl App {
             lrpt_packets: u64::MAX,
             lrpt_at: Instant::now(),
             note: None,
+            fm,
+            adsb: Value::Null,
+            adsb_sel: None,
+            map: geo::MapView::default(),
+            vor: Value::Null,
+            m17: Value::Null,
+            dec: decoders::Decoders::default(),
+            home: geo::locator(&loc),
+            locator_text: loc,
             shot,
             started: Instant::now(),
             shot_asked: false,
@@ -646,7 +740,9 @@ impl App {
             self.window_buttons(ui, ctx, strip);
 
             let inner = Rect::from_min_max(Pos2::new(win.left() + 16.0, strip.bottom() + 4.0), Pos2::new(win.right() - 16.0, win.bottom() - 16.0));
-            let top_h = (inner.height() * 0.56).max(240.0);
+            // The decoders (lists, map, pictures) want room: the spectrum gives some
+            let share = if self.tab == Tab::Decoders && self.space == Space::Sdr { 0.4 } else { 0.56 };
+            let top_h = (inner.height() * share).max(240.0);
             let top = Rect::from_min_size(inner.min, Vec2::new(inner.width(), top_h));
             let bottom = Rect::from_min_max(Pos2::new(inner.left(), top.bottom() + 12.0), inner.max);
             let pill_w = 112.0;
@@ -727,15 +823,15 @@ impl App {
             egui::Frame::default().fill(SURFACE).corner_radius(17.0).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let b = |t: &str| egui::Button::new(RichText::new(t).size(15.0)).frame(false).min_size(Vec2::new(36.0, 28.0));
-                    if ui.add(b("—")).on_hover_text("Réduire").clicked() {
+                    // Drawn, not glyphs: the interface font has no ▢ or ✕
+                    let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                    if window_icon(ui, 0, fs).on_hover_text("Réduire").clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }
-                    let fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                    if ui.add(b(if fs { "❐" } else { "▢" })).on_hover_text("Plein écran (F11)").clicked() {
+                    if window_icon(ui, 1, fs).on_hover_text("Plein écran (F11)").clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fs));
                     }
-                    if ui.add(b("✕")).on_hover_text("Fermer").clicked() {
+                    if window_icon(ui, 2, fs).on_hover_text("Fermer").clicked() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 });
@@ -758,6 +854,7 @@ impl App {
                 self.car_head(ui, st);
             }
             Space::Lrpt => self.lrpt_view(ui, st),
+            Space::Adsb => self.adsb_view(ui, st),
             _ => {
                 card(ui, SURFACE, |ui| {
                     let h = ui.available_height() - 40.0;
@@ -783,10 +880,18 @@ impl App {
             ui.set_min_size(ui.available_size());
             match self.space {
                 Space::Dab => self.car_stations(ui, st),
+                Space::Fm => self.fm_panel(ui, st),
+                Space::Adsb => self.adsb_panel(ui, st),
+                Space::Vor => self.vor_panel(ui, st),
                 _ => {
-                    ui.columns(2, |cols| {
+                    // Frequency and modes on the left, the tabs on the right; the decoders
+                    // (lists, map, pictures) get the larger share
+                    let full = ui.available_rect_before_wrap();
+                    let left_w = if self.tab == Tab::Decoders && self.space == Space::Sdr { (full.width() * 0.34).clamp(330.0, 430.0) } else { (full.width() - 16.0) / 2.0 };
+                    let left = Rect::from_min_size(full.min, Vec2::new(left_w, full.height()));
+                    let right = Rect::from_min_max(Pos2::new(full.left() + left_w + 16.0, full.top()), full.max);
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left), |ui| {
                         // Frequency, play, modes
-                        let ui = &mut cols[0];
                         ui.horizontal(|ui| {
                             ui.label(frequency_job(st[0], 30.0));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -818,27 +923,38 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
                                 let m = st[6] as usize;
-                                for (i, name) in MODES.iter().enumerate().take(8) {
-                                    if pill(ui, m == i, name).clicked() {
+                                for i in SDR_MODES {
+                                    if pill(ui, m == i, MODES[i]).clicked() {
                                         self.svc.set_mode(i as i32);
                                     }
                                 }
                             });
                         }
+                    });
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(right), |ui| {
                         // Tabs
-                        let ui = &mut cols[1];
                         ui.horizontal(|ui| {
-                            for (t, name) in [(Tab::Radio, "Radio"), (Tab::Receiver, "Récepteur"), (Tab::Technical, "Technique")] {
+                            for (t, name) in [(Tab::Radio, "Radio"), (Tab::Receiver, "Récepteur"), (Tab::Decoders, "Décodeurs"), (Tab::Technical, "Technique")] {
+                                // The decoders listen to the SDR space's sound
+                                if t == Tab::Decoders && self.space != Space::Sdr {
+                                    continue;
+                                }
                                 if pill(ui, self.tab == t, name).clicked() {
                                     self.tab = t;
                                 }
                             }
                         });
-                        egui::ScrollArea::vertical().id_salt("tab").auto_shrink([false, false]).show(ui, |ui| match self.tab {
-                            Tab::Radio => self.radio_tab(ui, st),
-                            Tab::Receiver => self.source_panel(ui),
-                            Tab::Technical => self.technical_tab(ui, st),
-                        });
+                        // The decoders scroll their own lists
+                        if self.tab == Tab::Decoders {
+                            self.decoders_tab(ui, st);
+                        } else {
+                            egui::ScrollArea::vertical().id_salt("tab").auto_shrink([false, false]).show(ui, |ui| match self.tab {
+                                Tab::Radio => self.radio_tab(ui, st),
+                                Tab::Receiver => self.source_panel(ui),
+                                Tab::Technical => self.technical_tab(ui, st),
+                                Tab::Decoders => {}
+                            });
+                        }
                     });
                 }
             }
@@ -878,7 +994,9 @@ impl App {
             if off + view < content - 1.0 {
                 let r = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - 30.0), inner.max);
                 fade(p, r, SURFACE, false);
-                p.text(Pos2::new(inner.center().x, inner.bottom() - 6.0), egui::Align2::CENTER_BOTTOM, "⌄", egui::FontId::proportional(20.0), DIM);
+                let (cx, cy) = (inner.center().x, inner.bottom() - 10.0);
+                p.line_segment([Pos2::new(cx - 7.0, cy - 4.0), Pos2::new(cx, cy + 3.0)], Stroke::new(2.0_f32, DIM));
+                p.line_segment([Pos2::new(cx, cy + 3.0), Pos2::new(cx + 7.0, cy - 4.0)], Stroke::new(2.0_f32, DIM));
             }
         });
         if let Some(sp) = chosen {
@@ -892,12 +1010,32 @@ impl App {
             return;
         }
         self.space = sp;
+        if self.tab == Tab::Decoders && sp != Space::Sdr {
+            self.tab = Tab::Radio;
+        }
         let mode = st[6] as usize;
         match sp {
-            Space::Sdr if mode >= DAB => self.svc.set_mode(1),
+            Space::Sdr if !Space::Sdr.accepts(mode) => self.svc.set_mode(1),
+            Space::Fm => {
+                self.svc.set_mode(1);
+                // In the broadcast band, where it was last listened to
+                if !(spaces::FM_LO..=spaces::FM_HI).contains(&st[0]) {
+                    self.svc.tune(self.fm.last_freq.filter(|f| (spaces::FM_LO..=spaces::FM_HI).contains(f)).unwrap_or(98.0e6));
+                }
+            }
             Space::Dab => self.svc.set_mode(DAB as i32),
             Space::Drm => self.svc.set_mode(9),
             Space::Lrpt => self.svc.set_mode(LRPT as i32),
+            Space::Adsb => {
+                self.svc.set_mode(ADSB as i32);
+                self.svc.tune(spaces::ADSB_HZ);
+            }
+            Space::Vor => {
+                self.svc.set_mode(VOR as i32);
+                // The nearest beacon, else the middle of the band
+                let hz = self.home.and_then(|h| geo::nearest_vors(h, 1).first().map(|b| b.0.hz)).unwrap_or(113.0e6);
+                self.svc.tune(hz);
+            }
             _ => {}
         }
     }
@@ -1032,7 +1170,7 @@ impl App {
         if pill(ui, false, "➖").on_hover_text("Dézoomer").clicked() {
             self.zoom(2.0, st[0], st);
         }
-        if pill(ui, self.view_bw <= 0.0, "⤢").on_hover_text("Toute la bande").clicked() {
+        if pill(ui, self.view_bw <= 0.0, "Tout").on_hover_text("Toute la bande").clicked() {
             self.view_bw = 0.0;
             self.view_off = 0.0;
         }
@@ -1595,6 +1733,7 @@ impl App {
 
     fn info_panel(&mut self, ui: &mut egui::Ui, st: &[f64; 12]) {
         match st[6] as usize {
+            M17 => self.m17_card(ui),
             1 => {
                 ui.heading("RDS");
                 let ps = self.rds["ps"].as_str().unwrap_or("");
@@ -1621,11 +1760,17 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// A transparent window background: the rounded corners of the floating window show the
+    /// desktop behind (the window draws its own rounded fill; edge to edge when maximised)
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let st = self.svc.state();
-        let sp = Space::of_mode(st[6] as usize);
-        if sp != self.space && !(self.space == Space::Sdr && sp == Space::Sdr) {
-            self.space = sp;
+        // The mode changed elsewhere (a recording, the receiver): the space follows
+        if !self.space.accepts(st[6] as usize) {
+            self.space = Space::of_mode(st[6] as usize);
         }
         // A recording plays its own band: a frequency outside it comes back to its centre
         if st[7] != 0.0 && st[2] > 0.0 && (st[0] - st[1]).abs() > st[2] / 2.0 && self.svc.selected_source() == "Fichier IQ" {
@@ -1634,7 +1779,7 @@ impl eframe::App for App {
         if self.menu_at.elapsed() > Duration::from_secs(2) {
             self.refresh_menu(None);
         }
-        let every = if self.scan.is_some() { 200 } else { 700 };
+        let every = if self.scan.is_some() || self.fm.progress.is_some() { 200 } else { 700 };
         if self.info_at.elapsed() > Duration::from_millis(every) {
             self.info_at = Instant::now();
             self.digital = serde_json::from_str(&self.svc.digital_json()).unwrap_or(Value::Null);
@@ -1649,6 +1794,18 @@ impl eframe::App for App {
             if st[6] as usize == LRPT {
                 self.update_lrpt(ctx);
             }
+            match self.space {
+                Space::Fm => self.fm_watch(&st),
+                Space::Adsb => self.adsb = serde_json::from_str(&self.svc.adsb_json()).unwrap_or(Value::Null),
+                Space::Vor => self.vor = serde_json::from_str(&self.svc.vor_json()).unwrap_or(Value::Null),
+                _ => {}
+            }
+            if st[6] as usize == M17 {
+                self.m17 = serde_json::from_str(&self.svc.m17_json()).unwrap_or(Value::Null);
+            }
+        }
+        if self.tab == Tab::Decoders && self.space == Space::Sdr {
+            self.poll_decoders(ctx);
         }
         self.draw_window(ctx, &st);
         if let Some(e) = self.error.clone() {
